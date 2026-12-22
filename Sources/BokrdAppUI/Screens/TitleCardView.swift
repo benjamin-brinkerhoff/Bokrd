@@ -114,6 +114,17 @@ public struct TitleCardView: View {
                                     .auroraGlassCard(cornerRadius: 14)
                                     .foregroundStyle(.white)
                             }
+                            if let url = URL(string: currentItem.url), url.scheme?.hasPrefix("http") == true {
+                                Button {
+                                    container.cloudflareChallenge = CloudflareChallengeRequest(url: url, sourceId: currentItem.sourceId)
+                                } label: {
+                                    Image(systemName: "globe")
+                                        .font(.subheadline.weight(.semibold))
+                                        .padding(11)
+                                        .auroraGlassCard(cornerRadius: 14)
+                                        .foregroundStyle(.white)
+                                }
+                            }
                         }
 
                         if let desc = currentItem.description, !desc.isEmpty {

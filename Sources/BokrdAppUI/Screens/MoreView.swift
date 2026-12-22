@@ -97,30 +97,6 @@ public struct MoreView: View {
     }
 }
 
-struct SettingsView: View {
-    @EnvironmentObject private var container: AppContainer
-
-    var body: some View {
-        Form {
-            Section("Aurora Appearance") {
-                Picker("Home Card Style", selection: $container.preferences.homeRecentCardStyle) {
-                    ForEach(HomeRecentCardStyle.allCases, id: \.self) { style in
-                        Text(style.rawValue.capitalized).tag(style)
-                    }
-                }
-                Toggle("Show NSFW Sources", isOn: $container.preferences.showNsfwSources)
-            }
-            Section("Extension Runtime") {
-                Toggle("Enhanced ART/JIT Mode (Experimental)", isOn: $container.preferences.preferEnhancedArtRuntime)
-                Text("Active: \(container.activeMangaRuntime.runtimeMode.displayName)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .navigationTitle("Settings")
-    }
-}
-
 struct MangaReaderSettingsView: View {
     @EnvironmentObject private var container: AppContainer
 

@@ -5,6 +5,7 @@ import BokrdDomain
 public struct LibraryView: View {
     @EnvironmentObject private var container: AppContainer
     @State private var selectedType: MediaType = .manga
+    @State private var selectedCategoryId: String?
     @State private var searchText = ""
     @State private var showSearch = false
 
@@ -50,6 +51,18 @@ public struct LibraryView: View {
                     )
                     .padding(.horizontal, 16)
 
+                    if !container.categories.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                categoryChip("All", id: nil)
+                                ForEach(container.categories) { cat in
+                                    categoryChip(cat.name, id: cat.id)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                        }
+                    }
+
                     if filteredItems.isEmpty {
                         Spacer()
                         VStack(spacing: 12) {
@@ -82,11 +95,30 @@ public struct LibraryView: View {
         }
     }
 
+    private func categoryChip(_ label: String, id: String?) -> some View {
+        let isSelected = selectedCategoryId == id
+        return Button {
+            selectedCategoryId = id
+        } label: {
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(
+                    Capsule()
+                        .fill(isSelected ? AuroraTheme.accent.opacity(0.30) : AuroraTheme.surface)
+                        .overlay(Capsule().stroke(isSelected ? AuroraTheme.accent : AuroraTheme.glassBorder, lineWidth: 1))
+                )
+                .foregroundStyle(isSelected ? .white : AuroraTheme.textSecondary)
+        }
+    }
+
     private var filteredItems: [MediaItem] {
         container.libraryItems.filter { item in
             let matchesType = item.mediaType == selectedType
+            let matchesCat = selectedCategoryId == nil || item.categoryId == selectedCategoryId
             let matchesQuery = searchText.isEmpty || item.title.localizedCaseInsensitiveContains(searchText)
-            return matchesType && matchesQuery
+            let matchesDownload = !container.downloadedOnly || item.favorite
+            return matchesType && matchesCat && matchesQuery && matchesDownload
         }
     }
 }
