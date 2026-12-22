@@ -11,9 +11,28 @@ public struct TachibkImportSummary: Equatable, Sendable {
     public var categoryCount: Int = 0
     public var historyCount: Int = 0
     public var repoCount: Int = 0
+    public var achievementCount: Int = 0
+    public var importedUsername: String?
+    public var importedTotalXP: Int = 0
+    public var unlockedThemes: [String] = []
+    public var unlockedAchievementIds: [String] = []
 
     public var descriptionText: String {
-        "Imported \(mangaCount) manga, \(novelCount) novels, \(chapterCount) chapters, \(categoryCount) categories, \(historyCount) history entries, and \(repoCount) repos."
+        var parts = [
+            "\(mangaCount) manga",
+            "\(novelCount) novels",
+            "\(chapterCount) chapters",
+            "\(categoryCount) categories",
+            "\(historyCount) history",
+            "\(repoCount) repos"
+        ]
+        if achievementCount > 0 {
+            parts.append("\(achievementCount) achievements")
+        }
+        if !unlockedThemes.isEmpty {
+            parts.append("\(unlockedThemes.count) themes")
+        }
+        return "Imported " + parts.joined(separator: ", ") + "."
     }
 }
 
@@ -100,6 +119,28 @@ public enum TachibkBackupDecoder {
                 if let sub = reader.readBytes(), let repo = parseRepo(sub, kind: .novelJs) {
                     repos.append(repo)
                 }
+            case (600, 2): // backupAchievements
+                if let sub = reader.readBytes(), let ach = parseAchievement(sub) {
+                    if ach.isUnlocked {
+                        summary.unlockedAchievementIds.append(ach.id)
+                    }
+                    summary.achievementCount += 1
+                }
+            case (601, 2): // backupUserProfile
+                if let sub = reader.readBytes() {
+                    let profile = parseUserProfile(sub)
+                    if let name = profile.username, !name.isEmpty { summary.importedUsername = name }
+                    summary.importedTotalXP = max(summary.importedTotalXP, profile.totalXP)
+                    summary.unlockedThemes.append(contentsOf: profile.unlockedThemes)
+                }
+            case (651, 2): // backupMangaExtensionStore
+                if let sub = reader.readBytes(), let repo = parseExtensionStoreRepo(sub, kind: .mangaApk) {
+                    repos.append(repo)
+                }
+            case (652, 2): // backupNovelExtensionStore
+                if let sub = reader.readBytes(), let repo = parseExtensionStoreRepo(sub, kind: .novelJs) {
+                    repos.append(repo)
+                }
             default:
                 if !reader.skip(wireType: wire) { break }
             }
@@ -142,6 +183,56 @@ public enum TachibkBackupDecoder {
             repos: repos
         )
         return (payload, summary)
+    }
+
+    private static func parseAchievement(_ bytes: [UInt8]) -> (id: String, isUnlocked: Bool)? {
+        var r = BackupProtoReader(bytes: bytes)
+        var id = ""
+        var unlocked = false
+        while let (field, wire) = r.readTag() {
+            switch (field, wire) {
+            case (1, 2): id = r.readString() ?? ""
+            case (16, 0): unlocked = (r.readVarint() ?? 0) != 0
+            default: if !r.skip(wireType: wire) { break }
+            }
+        }
+        return id.isEmpty ? nil : (id, unlocked)
+    }
+
+    private static func parseUserProfile(_ bytes: [UInt8]) -> (username: String?, totalXP: Int, unlockedThemes: [String]) {
+        var r = BackupProtoReader(bytes: bytes)
+        var username: String?
+        var totalXP = 0
+        var themes: [String] = []
+        while let (field, wire) = r.readTag() {
+            switch (field, wire) {
+            case (2, 2): username = r.readString()
+            case (6, 0): totalXP = Int(r.readVarint() ?? 0)
+            case (9, 2): if let t = r.readString(), !t.isEmpty { themes.append(t) }
+            default: if !r.skip(wireType: wire) { break }
+            }
+        }
+        return (username, totalXP, themes)
+    }
+
+    private static func parseExtensionStoreRepo(_ bytes: [UInt8], kind: RepoKind) -> ExtensionRepo? {
+        var r = BackupProtoReader(bytes: bytes)
+        var indexUrl = ""
+        var name = ""
+        while let (field, wire) = r.readTag() {
+            switch (field, wire) {
+            case (1, 2): indexUrl = r.readString() ?? ""
+            case (2, 2): name = r.readString() ?? ""
+            default: if !r.skip(wireType: wire) { break }
+            }
+        }
+        guard !indexUrl.isEmpty else { return nil }
+        return ExtensionRepo(
+            id: "tadami-store-\(kind.rawValue)-\(indexUrl.hashValue)",
+            name: name.isEmpty ? "Imported Store" : name,
+            indexUrl: indexUrl,
+            kind: kind
+        )
     }
 
     private static func parseCategory(_ bytes: [UInt8], mediaType: MediaType) -> (order: Int, domain: BokrdDomain.Category)? {

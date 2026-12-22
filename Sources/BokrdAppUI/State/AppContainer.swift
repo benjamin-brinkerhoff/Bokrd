@@ -594,6 +594,12 @@ public final class AppContainer: ObservableObject {
                 activeStatusMessage = "JSON backup restored successfully."
             } else {
                 let summary = try backupService.importTachibk(data)
+                if let name = summary.importedUsername, !name.isEmpty {
+                    readerDisplayName = name
+                }
+                for theme in summary.unlockedThemes {
+                    unlockedIds.insert(theme)
+                }
                 reloadAll()
                 activeStatusMessage = summary.descriptionText
             }

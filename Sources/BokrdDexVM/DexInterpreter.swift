@@ -117,9 +117,10 @@ public final class DexInterpreter: @unchecked Sendable {
         methodName: String,
         descriptor: String,
         receiver: DexObject?,
-        args: [DexValue]
+        args: [DexValue],
+        useExactClass: Bool = false
     ) throws -> DexValue {
-        let lookupClass = receiver?.className ?? className
+        let lookupClass = useExactClass ? className : (receiver?.className ?? className)
 
         if let (encoded, dex) = resolveMethod(className: lookupClass, name: methodName, descriptor: descriptor),
            let code = encoded.code
@@ -421,6 +422,7 @@ public final class DexInterpreter: @unchecked Sendable {
                             lastResult = try invokeMethod(className: ref.className, methodName: ref.name, descriptor: ref.descriptor, receiver: nil, args: allArgs)
                         } else if let receiver = allArgs.first?.asObject {
                             let callArgs = Array(allArgs.dropFirst())
+                            let isExact = (opcode == 0x6f || opcode == 0x70)
                             if ref.name == "<init>",
                                receiver.className == ref.className,
                                let bridge = findBridge(for: ref.className),
@@ -430,7 +432,14 @@ public final class DexInterpreter: @unchecked Sendable {
                                 try setReg(regList[0], .object(constructed))
                                 lastResult = .void
                             } else {
-                                lastResult = try invokeMethod(className: ref.className, methodName: ref.name, descriptor: ref.descriptor, receiver: receiver, args: callArgs)
+                                lastResult = try invokeMethod(
+                                    className: ref.className,
+                                    methodName: ref.name,
+                                    descriptor: ref.descriptor,
+                                    receiver: receiver,
+                                    args: callArgs,
+                                    useExactClass: isExact
+                                )
                             }
                         }
                     } catch {

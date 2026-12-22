@@ -48,7 +48,7 @@ public enum NovelRepoDecoder {
         if let store = ProtoStoreDecoder.decode(data) {
             return store.extensions.map { ext in
                 let firstSource = ext.sources.first
-                let targetUrl = (ext.resources.jarUrl?.isEmpty == false ? ext.resources.jarUrl! : ext.resources.apkUrl)
+                let targetUrl = (!ext.resources.apkUrl.isEmpty ? ext.resources.apkUrl : (ext.resources.jarUrl ?? ""))
                 let resolved = resolveURL(targetUrl, base: base)
                 let resolvedIcon = resolveURL(ext.resources.iconUrl, base: base)?.absoluteString
                 return NovelRepoEntry(
