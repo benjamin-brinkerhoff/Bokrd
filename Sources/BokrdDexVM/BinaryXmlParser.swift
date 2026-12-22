@@ -39,26 +39,31 @@ public enum BinaryXmlParser {
         var isNsfw = false
         var strings: [String] = []
 
+        guard data.count >= 8 else {
+            return ApkManifestMetadata(packageName: packageName, versionName: versionName, versionCode: versionCode)
+        }
+
         var offset = 8 // skip XML header
         while offset + 8 <= data.count {
             guard let chunkType = try? cursor.readUInt16(at: offset),
                   let headerSize = try? cursor.readUInt16(at: offset + 2),
                   let chunkSize = try? cursor.readUInt32(at: offset + 4),
-                  chunkSize >= 8
+                  chunkSize >= 8,
+                  Int(chunkSize) <= data.count - offset
             else {
                 break
             }
 
             if chunkType == chunkStringPool {
                 strings = parseStringPool(data: data, offset: offset)
-            } else if chunkType == chunkStartElement {
+            } else if chunkType == chunkStartElement, offset + 36 <= data.count {
                 let nameIdx = (try? cursor.readUInt32(at: offset + 20)).map(Int.init) ?? -1
                 let attrCount = (try? cursor.readUInt16(at: offset + 28)).map(Int.init) ?? 0
                 let tagName = (nameIdx >= 0 && nameIdx < strings.count) ? strings[nameIdx] : ""
 
                 var attrs: [String: String] = [:]
                 var attrOffset = offset + 36
-                for _ in 0..<attrCount {
+                for _ in 0..<min(attrCount, 64) {
                     guard attrOffset + 20 <= data.count else { break }
                     let attrNameIdx = Int((try? cursor.readUInt32(at: attrOffset + 4)) ?? 0xffff_ffff)
                     let rawValueIdx = Int((try? cursor.readUInt32(at: attrOffset + 8)) ?? 0xffff_ffff)

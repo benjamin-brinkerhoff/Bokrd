@@ -309,7 +309,7 @@ struct BinaryCursor {
     let data: Data
 
     func check(_ offset: Int, count: Int) throws {
-        guard offset >= 0, offset + count <= data.count else {
+        guard offset >= 0, count >= 0, offset <= data.count, count <= data.count - offset else {
             throw ExtensionError.malformedPackage("Out-of-bounds read at \(offset) (+\(count) of \(data.count))")
         }
     }
@@ -363,6 +363,9 @@ struct BinaryCursor {
     }
 
     func readCString(at offset: Int) throws -> String {
+        guard offset >= 0, offset <= data.count else {
+            throw ExtensionError.malformedPackage("CString offset out of bounds: \(offset)")
+        }
         var end = offset
         while end < data.count && data[end] != 0 {
             end += 1
