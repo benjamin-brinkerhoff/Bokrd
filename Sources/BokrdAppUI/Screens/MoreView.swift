@@ -42,6 +42,9 @@ public struct MoreView: View {
                         moreLink(title: "Treasury", icon: "archivebox.fill") {
                             TreasuryView()
                         }
+                        moreLink(title: "Secrets & Easter Eggs", icon: "sparkles") {
+                            EasterEggsView()
+                        }
                         moreLink(title: "Data & Storage", icon: "externaldrive.fill") {
                             DataStorageView()
                         }

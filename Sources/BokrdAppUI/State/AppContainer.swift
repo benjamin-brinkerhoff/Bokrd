@@ -56,8 +56,25 @@ public final class AppContainer: ObservableObject {
     @Published public var installingPackage: String?
     @Published public var incognitoMode: Bool = false
     @Published public var eInkMode: Bool = false
+    @Published public var unlockedIds: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "bokrd.unlockables") ?? []) {
+        didSet { UserDefaults.standard.set(Array(unlockedIds), forKey: "bokrd.unlockables") }
+    }
+    @Published public var equippedThemeId: String = UserDefaults.standard.string(forKey: "bokrd.theme.equipped") ?? "theme_midnight_aurora" {
+        didSet { UserDefaults.standard.set(equippedThemeId, forKey: "bokrd.theme.equipped") }
+    }
     @Published public var cloudflareChallenge: CloudflareChallengeRequest?
     @Published public var pendingTrustExtension: InstalledExtension?
+
+    public func isUnlockableUnlocked(_ id: String) -> Bool {
+        unlockedIds.contains(id)
+    }
+
+    public func grantUnlockable(_ id: String, title: String, note: String) {
+        if unlockedIds.insert(id).inserted {
+            addTreasuryNote(kind: .badge, title: title, body: note, sourceTitle: "Secret Unlockable")
+            activeStatusMessage = "Unlocked '\(title)' in your Treasury!"
+        }
+    }
 
     public var activeMangaRuntime: any ExtensionRuntime {
         preferences.preferEnhancedArtRuntime ? artStubRuntime : dexRuntime
