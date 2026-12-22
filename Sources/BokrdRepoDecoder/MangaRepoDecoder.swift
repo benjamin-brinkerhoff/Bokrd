@@ -25,6 +25,7 @@ public struct MangaRepoEntry: Codable, Equatable, Hashable, Sendable {
     public var nsfw: Int
     public var sources: [MangaRepoSource]
     public var apkDownloadUrl: URL?
+    public var iconUrl: URL?
 
     public var isNsfw: Bool { nsfw != 0 }
 
@@ -37,7 +38,8 @@ public struct MangaRepoEntry: Codable, Equatable, Hashable, Sendable {
         version: String,
         nsfw: Int = 0,
         sources: [MangaRepoSource] = [],
-        apkDownloadUrl: URL? = nil
+        apkDownloadUrl: URL? = nil,
+        iconUrl: URL? = nil
     ) {
         self.name = name
         self.pkg = pkg
@@ -48,6 +50,7 @@ public struct MangaRepoEntry: Codable, Equatable, Hashable, Sendable {
         self.nsfw = nsfw
         self.sources = sources
         self.apkDownloadUrl = apkDownloadUrl
+        self.iconUrl = iconUrl
     }
 
     enum CodingKeys: String, CodingKey {
@@ -56,28 +59,60 @@ public struct MangaRepoEntry: Codable, Equatable, Hashable, Sendable {
 }
 
 public enum MangaRepoDecoder {
-    /// Decodes a Mihon / Keiyoushi / Tadami `index.min.json` payload and resolves APK download URLs.
+    /// Decodes legacy `index.min.json`, proto3-JSON `index.json`, or gzip/raw protobuf `index.pb`.
     public static func decode(data: Data, repoBaseURL: URL) throws -> [MangaRepoEntry] {
-        let decoder = JSONDecoder()
-        let entries: [MangaRepoEntry]
-        do {
-            entries = try decoder.decode([MangaRepoEntry].self, from: data)
-        } catch {
-            throw ExtensionError.parseError("Invalid manga repo index.min.json: \(error.localizedDescription)")
-        }
-
-        let base = repoBaseURL.lastPathComponent.hasSuffix(".json")
+        let base = repoBaseURL.lastPathComponent.contains(".")
             ? repoBaseURL.deletingLastPathComponent()
             : repoBaseURL
 
+        // 1. Try modern protobuf / proto3-JSON NetworkExtensionStore (index.pb / index.pb.gz / index.json)
+        if let store = ProtoStoreDecoder.decode(data) {
+            return store.extensions.map { ext in
+                let firstSource = ext.sources.first
+                let apkURL = resolveURL(ext.resources.apkUrl, base: base, defaultFolder: "apk")
+                let iconURL = resolveURL(ext.resources.iconUrl, base: base, defaultFolder: "icon")
+                return MangaRepoEntry(
+                    name: ext.name,
+                    pkg: ext.packageName,
+                    apk: ext.resources.apkUrl,
+                    lang: firstSource?.language ?? "all",
+                    code: Int(ext.versionCode),
+                    version: ext.versionName,
+                    nsfw: ext.contentWarning >= 2 ? 1 : 0,
+                    sources: ext.sources.map {
+                        MangaRepoSource(name: $0.name, lang: $0.language, id: String($0.id), baseUrl: $0.homeUrl)
+                    },
+                    apkDownloadUrl: apkURL,
+                    iconUrl: iconURL
+                )
+            }
+        }
+
+        // 2. Fallback to legacy Mihon / Keiyoushi JSON array (`index.min.json`)
+        let raw = ProtoStoreDecoder.gunzipIfNeeded(data)
+        let decoder = JSONDecoder()
+        let entries: [MangaRepoEntry]
+        do {
+            entries = try decoder.decode([MangaRepoEntry].self, from: raw)
+        } catch {
+            throw ExtensionError.parseError("Invalid manga repo index (expected index.pb, index.json, or index.min.json): \(error.localizedDescription)")
+        }
+
         return entries.map { entry in
             var copy = entry
-            if entry.apk.hasPrefix("http://") || entry.apk.hasPrefix("https://") {
-                copy.apkDownloadUrl = URL(string: entry.apk)
-            } else {
-                copy.apkDownloadUrl = base.appendingPathComponent("apk").appendingPathComponent(entry.apk)
-            }
+            copy.apkDownloadUrl = resolveURL(entry.apk, base: base, defaultFolder: "apk")
             return copy
         }
+    }
+
+    private static func resolveURL(_ raw: String, base: URL, defaultFolder: String) -> URL? {
+        guard !raw.isEmpty else { return nil }
+        if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+            return URL(string: raw)
+        }
+        if raw.contains("/") {
+            return base.appendingPathComponent(raw)
+        }
+        return base.appendingPathComponent(defaultFolder).appendingPathComponent(raw)
     }
 }
