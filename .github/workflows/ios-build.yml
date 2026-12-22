@@ -10,6 +10,8 @@ on:
 jobs:
   test-and-build:
     runs-on: macos-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -47,4 +49,18 @@ jobs:
         with:
           name: Bokrd-unsigned-ipa
           path: build/Bokrd-unsigned.ipa
+          compression-level: 0
           retention-days: 14
+
+      - name: Publish direct IPA pre-release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest-dev"
+          gh release delete "$TAG" -y --cleanup-tag || true
+          gh release create "$TAG" build/Bokrd-unsigned.ipa \
+            --target "${{ github.sha }}" \
+            --prerelease \
+            --title "Bokrd Latest Dev Build" \
+            --notes "Direct unsigned IPA from commit \`${{ github.sha }}\` (no zip extraction required)."
