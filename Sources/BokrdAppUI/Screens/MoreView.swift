@@ -79,7 +79,9 @@ public struct MoreView: View {
                     Form {
                         TextField("Repository Name", text: $newRepoName)
                         TextField("Index URL (index.min.json / plugins.min.json)", text: $newRepoURL)
+                            #if os(iOS)
                             .textInputAutocapitalization(.never)
+                            #endif
                             .autocorrectionDisabled()
                         Picker("Repo Kind", selection: $newRepoKind) {
                             Text("Manga (Mihon/Tadami APK)").tag(RepoKind.mangaApk)

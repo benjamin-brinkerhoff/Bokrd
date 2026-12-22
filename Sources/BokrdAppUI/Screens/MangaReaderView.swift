@@ -38,12 +38,16 @@ public struct MangaReaderView: View {
                         pageImage(page)
                     }
                 }
+                #if os(iOS)
                 .tabViewStyle(.page(indexDisplayMode: .automatic))
+                #endif
             }
         }
         .background(Color.black.ignoresSafeArea())
         .navigationTitle(chapter.name)
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
         .task {
             isLoading = true
             defer { isLoading = false }

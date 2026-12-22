@@ -39,7 +39,7 @@ public struct RootTabView: View {
         } message: {
             Text(container.activeErrorMessage ?? "")
         }
-        #if canImport(WebKit)
+        #if canImport(WebKit) && canImport(UIKit)
         .sheet(item: $container.cloudflareChallenge) { challenge in
             CloudflareWebViewSheet(url: challenge.url) {
                 container.cloudflareChallenge = nil

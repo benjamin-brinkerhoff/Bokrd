@@ -1,4 +1,4 @@
-#if canImport(SwiftUI) && canImport(WebKit)
+#if canImport(SwiftUI) && canImport(WebKit) && canImport(UIKit)
 import SwiftUI
 import WebKit
 
@@ -16,15 +16,25 @@ public struct CloudflareWebViewSheet: View {
         NavigationStack {
             CookieSharingWebView(url: url)
                 .navigationTitle("Browser Check")
+                #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
+                #endif
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Close") { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") {
-                            onSolved()
-                            dismiss()
+                            WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
+                                let shared = HTTPCookieStorage.shared
+                                for cookie in cookies {
+                                    shared.setCookie(cookie)
+                                }
+                                DispatchQueue.main.async {
+                                    onSolved()
+                                    dismiss()
+                                }
+                            }
                         }
                     }
                 }

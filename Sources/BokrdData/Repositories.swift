@@ -398,13 +398,10 @@ public final class ExtensionRepository: Sendable {
                 .fetchOne(conn)
             {
                 updated.id = existing.id
-                if let oldSig = existing.signatureSha256,
-                   let newSig = ext.signatureSha256,
-                   oldSig != newSig
-                {
+                if existing.signatureSha256 != ext.signatureSha256 {
                     updated.trusted = false
                 } else {
-                    updated.trusted = existing.trusted && ext.trusted
+                    updated.trusted = existing.trusted
                 }
             }
             try InstalledExtensionRecord(from: updated).save(conn)

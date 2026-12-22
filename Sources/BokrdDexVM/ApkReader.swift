@@ -46,13 +46,18 @@ public enum ApkReader {
             throw ExtensionError.malformedPackage("APK contains no classes.dex bytecode files")
         }
 
-        dexEntries.sort { $0.0 < $1.0 }
+        func dexOrder(_ name: String) -> Int {
+            let trimmed = name.replacingOccurrences(of: "classes", with: "").replacingOccurrences(of: ".dex", with: "")
+            return trimmed.isEmpty ? 1 : (Int(trimmed) ?? Int.max)
+        }
+        dexEntries.sort { dexOrder($0.0) < dexOrder($1.0) }
         let dexFiles = try dexEntries.map { _, entry in
             let data = try extract(entry: entry, from: archive)
             return try DexFile.parse(data)
         }
 
         var manifest = BinaryXmlParser.parseManifest(manifestData)
+        certEntries.sort { $0.path < $1.path }
         if let certEntry = certEntries.first, let certData = try? extract(entry: certEntry, from: archive) {
             manifest.signatureSha256 = sha256Hex(certData)
         }

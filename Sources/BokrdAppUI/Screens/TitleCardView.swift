@@ -5,28 +5,30 @@ import BokrdDomain
 public struct TitleCardView: View {
     @EnvironmentObject private var container: AppContainer
     public let item: MediaItem
+    @State private var currentItem: MediaItem
     @State private var chapters: [Chapter] = []
 
     public init(item: MediaItem) {
         self.item = item
+        self._currentItem = State(initialValue: item)
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(alignment: .top, spacing: 16) {
-                    MediaCoverCard(item: item)
+                    MediaCoverCard(item: currentItem)
                         .frame(width: 112)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(item.title)
+                        Text(currentItem.title)
                             .font(.title3.bold())
                             .foregroundStyle(AuroraTheme.textPrimary)
-                        if let author = item.author, !author.isEmpty {
+                        if let author = currentItem.author, !author.isEmpty {
                             Text(author)
                                 .font(.subheadline)
                                 .foregroundStyle(AuroraTheme.textSecondary)
                         }
-                        Text("\(item.mediaType.rawValue.capitalized) • \(item.status.displayName)")
+                        Text("\(currentItem.mediaType.rawValue.capitalized) • \(currentItem.status.displayName)")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(AuroraTheme.accentSecondary)
                     }
@@ -35,24 +37,25 @@ public struct TitleCardView: View {
 
                 HStack(spacing: 12) {
                     Button {
-                        container.toggleFavorite(item: item)
+                        container.toggleFavorite(item: currentItem)
+                        currentItem.favorite.toggle()
                     } label: {
                         Label(
-                            item.favorite ? "In Library" : "Add to Library",
-                            systemImage: item.favorite ? "heart.fill" : "heart"
+                            currentItem.favorite ? "In Library" : "Add to Library",
+                            systemImage: currentItem.favorite ? "heart.fill" : "heart"
                         )
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(item.favorite ? AnyShapeStyle(AuroraTheme.surfaceElevated) : AnyShapeStyle(AuroraTheme.pillGradient))
+                        .background(currentItem.favorite ? AnyShapeStyle(AuroraTheme.surfaceElevated) : AnyShapeStyle(AuroraTheme.pillGradient))
                         .foregroundStyle(.white)
                         .clipShape(Capsule())
                     }
                     if let first = chapters.last {
                         NavigationLink {
-                            if item.mediaType == .manga {
-                                MangaReaderView(item: item, chapter: first)
+                            if currentItem.mediaType == .manga {
+                                MangaReaderView(item: currentItem, chapter: first)
                             } else {
-                                NovelReaderView(item: item, chapter: first)
+                                NovelReaderView(item: currentItem, chapter: first)
                             }
                         } label: {
                             Label("Read", systemImage: "book.fill")
@@ -65,7 +68,7 @@ public struct TitleCardView: View {
                     }
                 }
 
-                if let desc = item.description, !desc.isEmpty {
+                if let desc = currentItem.description, !desc.isEmpty {
                     Text(desc)
                         .font(.subheadline)
                         .foregroundStyle(AuroraTheme.textSecondary)
@@ -82,10 +85,10 @@ public struct TitleCardView: View {
                     } else {
                         ForEach(chapters) { ch in
                             NavigationLink {
-                                if item.mediaType == .manga {
-                                    MangaReaderView(item: item, chapter: ch)
+                                if currentItem.mediaType == .manga {
+                                    MangaReaderView(item: currentItem, chapter: ch)
                                 } else {
-                                    NovelReaderView(item: item, chapter: ch)
+                                    NovelReaderView(item: currentItem, chapter: ch)
                                 }
                             } label: {
                                 HStack {
@@ -107,9 +110,14 @@ public struct TitleCardView: View {
             .padding()
         }
         .background(AuroraTheme.background.ignoresSafeArea())
-        .navigationTitle(item.title)
+        .navigationTitle(currentItem.title)
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
         .onAppear {
+            if let refreshed = try? container.libraryRepository.fetchMediaItem(id: item.id) {
+                currentItem = refreshed
+            }
             chapters = (try? container.libraryRepository.fetchChapters(mediaItemId: item.id)) ?? []
         }
     }

@@ -145,6 +145,14 @@ public final class DexInterpreter: @unchecked Sendable {
         var pendingException: DexObject?
 
         func throwOrHandle(_ error: Error) throws {
+            if let extErr = error as? ExtensionError {
+                switch extErr {
+                case .executionLimitExceeded, .cloudflareRequired, .unsupportedOpcode:
+                    throw extErr
+                default:
+                    break
+                }
+            }
             let exObj = DexNativeObject(className: "Ljava/lang/Exception;", payload: error.localizedDescription)
             pendingException = exObj
             for tryBlock in code.tries where pc >= tryBlock.startAddress && pc < tryBlock.endAddress {
@@ -357,7 +365,7 @@ public final class DexInterpreter: @unchecked Sendable {
                     Int((regWord >> 12) & 0x0f),
                     aa & 0x0f
                 ]
-                if let dex, methodIdx < dex.methods.count {
+                if let dex, methodIdx < dex.methods.count, argCount <= 5 {
                     let ref = dex.methods[methodIdx]
                     let isStatic = opcode == 0x71
                     let allArgs = (0..<argCount).map { regs[regList[$0]] }
@@ -367,7 +375,11 @@ public final class DexInterpreter: @unchecked Sendable {
                             lastResult = try invokeMethod(className: ref.className, methodName: ref.name, descriptor: ref.descriptor, receiver: nil, args: allArgs)
                         } else if let receiver = allArgs.first?.asObject {
                             let callArgs = Array(allArgs.dropFirst())
-                            if ref.name == "<init>", let bridge = findBridge(for: ref.className), !(receiver is DexNativeObject) {
+                            if ref.name == "<init>",
+                               receiver.className == ref.className,
+                               let bridge = findBridge(for: ref.className),
+                               !(receiver is DexNativeObject)
+                            {
                                 let constructed = try bridge.construct(className: ref.className, descriptor: ref.descriptor, args: callArgs, interpreter: self)
                                 regs[regList[0]] = .object(constructed)
                                 lastResult = .void
@@ -400,8 +412,13 @@ public final class DexInterpreter: @unchecked Sendable {
                 case 0x90: regs[aa] = .int(b &+ c)
                 case 0x91: regs[aa] = .int(b &- c)
                 case 0x92: regs[aa] = .int(b &* c)
-                case 0x93: regs[aa] = .int(c == 0 ? 0 : b / c)
-                default:   regs[aa] = .int(c == 0 ? 0 : b % c)
+                case 0x93:
+                    if c == 0 { regs[aa] = .int(0) }
+                    else if b == Int32.min && c == -1 { regs[aa] = .int(Int32.min) }
+                    else { regs[aa] = .int(b / c) }
+                default:
+                    if c == 0 || (b == Int32.min && c == -1) { regs[aa] = .int(0) }
+                    else { regs[aa] = .int(b % c) }
                 }
                 pc += 2
 

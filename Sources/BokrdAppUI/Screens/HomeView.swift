@@ -20,7 +20,9 @@ public struct HomeView: View {
             }
             .background(AuroraTheme.background.ignoresSafeArea())
             .navigationTitle("Bokrd")
+            #if os(iOS)
             .navigationBarHidden(true)
+            #endif
         }
     }
 

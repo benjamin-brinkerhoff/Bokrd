@@ -88,89 +88,112 @@ public final class NovelJSRuntime: NovelPluginRuntime, @unchecked Sendable {
         }
 
         #if canImport(JavaScriptCore)
-        guard let context = JSContext() else {
-            throw ExtensionError.parseError("Unable to create JavaScriptCore JSContext")
-        }
+        return try await withCheckedThrowingContinuation { continuation in
+            let queue = DispatchQueue(label: "com.bokrd.noveljs.\(sourceId)", qos: .userInitiated)
+            queue.async {
+                guard let context = JSContext() else {
+                    continuation.resume(throwing: ExtensionError.parseError("Unable to create JavaScriptCore JSContext"))
+                    return
+                }
 
-        var capturedError: ExtensionError?
-        context.exceptionHandler = { _, exception in
-            if capturedError == nil {
-                capturedError = Self.mapJSException(exception?.toString() ?? "Unknown JS exception")
+                var capturedError: ExtensionError?
+                context.exceptionHandler = { _, exception in
+                    if capturedError == nil {
+                        capturedError = Self.mapJSException(exception?.toString() ?? "Unknown JS exception")
+                    }
+                }
+
+                let cheerioBlock: @convention(block) (String, String) -> String = { html, selector in
+                    let nodes = CheerioShim.select(html: html, selector: selector)
+                    let data = (try? JSONEncoder().encode(nodes)) ?? Data("[]".utf8)
+                    return String(data: data, encoding: .utf8) ?? "[]"
+                }
+                context.setObject(cheerioBlock, forKeyedSubscript: "__bokrdCheerioSelect" as NSString)
+
+                let transport = self.transport
+                let fetchBlock: @convention(block) (String, String, [String: Any]) -> String = { urlString, method, rawHeaders in
+                    guard let url = URL(string: urlString) else { return "" }
+                    var headers: [String: String] = [:]
+                    for (k, v) in rawHeaders {
+                        if let str = v as? String {
+                            headers[k] = str
+                        } else if !(v is NSNull) {
+                            headers[k] = String(describing: v)
+                        }
+                    }
+                    let semaphore = DispatchSemaphore(value: 0)
+                    var result = ""
+                    var fetchError: ExtensionError?
+                    Task {
+                        defer { semaphore.signal() }
+                        do {
+                            let resp = try await transport.execute(
+                                request: HttpRequestData(url: url, method: method, headers: headers),
+                                sourceId: sourceId
+                            )
+                            result = resp.bodyString
+                        } catch let extErr as ExtensionError {
+                            fetchError = extErr
+                        } catch {
+                            fetchError = .networkError(nil, error.localizedDescription)
+                        }
+                    }
+                    semaphore.wait()
+                    if let fetchError {
+                        capturedError = fetchError
+                    }
+                    return result
+                }
+                context.setObject(fetchBlock, forKeyedSubscript: "__bokrdFetch" as NSString)
+
+                context.evaluateScript(NovelJSBootstrap.source)
+                if let err = capturedError {
+                    continuation.resume(throwing: err)
+                    return
+                }
+
+                context.evaluateScript(entry.script)
+                if let err = capturedError {
+                    continuation.resume(throwing: err)
+                    return
+                }
+
+                let wrapper = stringifyResult
+                    ? """
+                      var __bokrdOut = "";
+                      (function() {
+                        var plugin = module.exports.default || module.exports;
+                        var val = \(expression);
+                        if (val && typeof val.then === "function") {
+                          val.then(function(r) { __bokrdOut = JSON.stringify(r); });
+                        } else {
+                          __bokrdOut = JSON.stringify(val);
+                        }
+                      })();
+                      """
+                    : """
+                      var __bokrdOut = "";
+                      (function() {
+                        var plugin = module.exports.default || module.exports;
+                        var val = \(expression);
+                        if (val && typeof val.then === "function") {
+                          val.then(function(r) { __bokrdOut = String(r || ""); });
+                        } else {
+                          __bokrdOut = String(val || "");
+                        }
+                      })();
+                      """
+
+                // Evaluating the script first drains JSC's Promise microtask queue on exit.
+                context.evaluateScript(wrapper)
+                if let err = capturedError {
+                    continuation.resume(throwing: err)
+                    return
+                }
+                let output = context.objectForKeyedSubscript("__bokrdOut")?.toString() ?? ""
+                continuation.resume(returning: output)
             }
         }
-
-        let cheerioBlock: @convention(block) (String, String) -> String = { html, selector in
-            let nodes = CheerioShim.select(html: html, selector: selector)
-            let data = (try? JSONEncoder().encode(nodes)) ?? Data("[]".utf8)
-            return String(data: data, encoding: .utf8) ?? "[]"
-        }
-        context.setObject(cheerioBlock, forKeyedSubscript: "__bokrdCheerioSelect" as NSString)
-
-        let transport = self.transport
-        let fetchBlock: @convention(block) (String, String, [String: String]) -> String = { urlString, method, headers in
-            guard let url = URL(string: urlString) else { return "" }
-            let semaphore = DispatchSemaphore(value: 0)
-            var result = ""
-            var fetchError: ExtensionError?
-            Task {
-                defer { semaphore.signal() }
-                do {
-                    let resp = try await transport.execute(
-                        request: HttpRequestData(url: url, method: method, headers: headers),
-                        sourceId: sourceId
-                    )
-                    result = resp.bodyString
-                } catch let extErr as ExtensionError {
-                    fetchError = extErr
-                } catch {
-                    fetchError = .networkError(nil, error.localizedDescription)
-                }
-            }
-            semaphore.wait()
-            if let fetchError {
-                capturedError = fetchError
-            }
-            return result
-        }
-        context.setObject(fetchBlock, forKeyedSubscript: "__bokrdFetch" as NSString)
-
-        context.evaluateScript(NovelJSBootstrap.source)
-        if let err = capturedError { throw err }
-
-        context.evaluateScript(entry.script)
-        if let err = capturedError { throw err }
-
-        let wrapper = stringifyResult
-            ? """
-              var __bokrdOut = "";
-              (function() {
-                var plugin = module.exports.default || module.exports;
-                var val = \(expression);
-                if (val && typeof val.then === "function") {
-                  val.then(function(r) { __bokrdOut = JSON.stringify(r); });
-                } else {
-                  __bokrdOut = JSON.stringify(val);
-                }
-              })();
-              __bokrdOut;
-              """
-            : """
-              var __bokrdOut = "";
-              (function() {
-                var plugin = module.exports.default || module.exports;
-                var val = \(expression);
-                if (val && typeof val.then === "function") {
-                  val.then(function(r) { __bokrdOut = String(r || ""); });
-                } else {
-                  __bokrdOut = String(val || "");
-                }
-              })();
-              __bokrdOut;
-              """
-
-        let jsResult = context.evaluateScript(wrapper)
-        if let err = capturedError { throw err }
-        return jsResult?.toString() ?? ""
         #else
         throw ExtensionError.missingNativeModule("JavaScriptCore (unavailable on Linux)")
         #endif
@@ -199,5 +222,8 @@ public final class NovelJSRuntime: NovelPluginRuntime, @unchecked Sendable {
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
             .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\r", with: "\\r")
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+            .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
     }
 }

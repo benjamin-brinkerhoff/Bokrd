@@ -38,7 +38,10 @@ public struct HttpResponseData: Sendable {
 
     public var isCloudflareChallenge: Bool {
         guard statusCode == 403 || statusCode == 503 else { return false }
-        let loweredHeaders = Dictionary(uniqueKeysWithValues: headers.map { ($0.key.lowercased(), $0.value.lowercased()) })
+        let loweredHeaders = Dictionary(
+            headers.map { ($0.key.lowercased(), $0.value.lowercased()) },
+            uniquingKeysWith: { _, latest in latest }
+        )
         if loweredHeaders["cf-mitigated"] == "challenge" {
             return true
         }

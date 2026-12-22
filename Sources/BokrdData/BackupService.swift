@@ -40,12 +40,17 @@ public final class BackupService: Sendable {
 
     public func exportJSON() throws -> Data {
         let items = try library.fetchLibrary()
+        let itemIds = Set(items.map(\.id))
         let chapters = try items.flatMap { try library.fetchChapters(mediaItemId: $0.id) }
+        let chapterIds = Set(chapters.map(\.id))
+        let history = try library.fetchHistory(limit: 1000).filter {
+            itemIds.contains($0.mediaItemId) && chapterIds.contains($0.chapterId)
+        }
         let payload = BokrdBackupPayload(
             categories: try library.fetchCategories(),
             mediaItems: items,
             chapters: chapters,
-            history: try library.fetchHistory(limit: 1000),
+            history: history,
             repos: try extensions.fetchRepos()
         )
         let encoder = JSONEncoder()

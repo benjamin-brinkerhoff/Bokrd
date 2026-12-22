@@ -75,7 +75,7 @@ public enum DexValue: Sendable {
     }
 }
 
-public protocol DexObject: AnyObject, @unchecked Sendable {
+public protocol DexObject: AnyObject, Sendable {
     var className: String { get }
 }
 

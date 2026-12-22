@@ -32,7 +32,9 @@ public struct NovelReaderView: View {
         }
         .background(backgroundColor.ignoresSafeArea())
         .navigationTitle(chapter.name)
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { showAppearanceSheet = true } label: {
@@ -62,7 +64,9 @@ public struct NovelReaderView: View {
                     }
                 }
                 .navigationTitle("Reader Appearance")
+                #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
+                #endif
             }
             .presentationDetents([.medium])
         }
