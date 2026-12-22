@@ -4,87 +4,193 @@ import BokrdDomain
 
 public struct HomeView: View {
     @EnvironmentObject private var container: AppContainer
+    @State private var selectedMedia: MediaType = .manga
+    @State private var showRenameSheet = false
+    @State private var draftName = ""
 
-    public init() {}
+    public let onOpenRepos: () -> Void
+    public let onOpenBrowseExtensions: () -> Void
+
+    public init(
+        onOpenRepos: @escaping () -> Void = {},
+        onOpenBrowseExtensions: @escaping () -> Void = {}
+    ) {
+        self.onOpenRepos = onOpenRepos
+        self.onOpenBrowseExtensions = onOpenBrowseExtensions
+    }
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    greetingHeader
-                    heroCard
-                    recentlyReadSection
-                    quickJumpSection
+            ZStack {
+                AuroraBackdrop()
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 20) {
+                        headerSection
+
+                        AuroraPillSwitcher(
+                            options: [(.manga, "Manga"), (.novel, "Novel")],
+                            selection: $selectedMedia
+                        )
+
+                        if filteredRecent.isEmpty && filteredLibrary.isEmpty {
+                            emptyHeroCard
+                        } else {
+                            if let featured = filteredRecent.first ?? filteredLibrary.first {
+                                continueHeroCard(featured)
+                            }
+                            if !filteredRecent.isEmpty {
+                                recentlyReadSection
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 100)
                 }
-                .padding()
             }
-            .background(AuroraTheme.background.ignoresSafeArea())
-            .navigationTitle("Bokrd")
             #if os(iOS)
             .navigationBarHidden(true)
             #endif
+            .alert("Edit Display Name", isPresented: $showRenameSheet) {
+                TextField("Name", text: $draftName)
+                Button("Save") {
+                    let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty { container.readerDisplayName = trimmed }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
         }
     }
 
-    private var greetingHeader: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(greetingText)
-                .font(.largeTitle.bold())
-                .foregroundStyle(AuroraTheme.textPrimary)
-            Text("Manga & Novels — Aurora Reading Hub")
-                .font(.subheadline)
-                .foregroundStyle(AuroraTheme.textSecondary)
-        }
-    }
-
-    private var heroCard: some View {
-        Group {
-            if let featured = container.recentlyRead.first ?? container.libraryItems.first {
-                NavigationLink(destination: TitleCardView(item: featured)) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(featured.mediaType == .manga ? "CONTINUE MANGA" : "CONTINUE NOVEL")
+    private var headerSection: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("✦ \(greetingQuote) ✦")
+                    .font(.caption.italic())
+                    .foregroundStyle(AuroraTheme.textSecondary)
+                HStack(spacing: 8) {
+                    Text(container.readerDisplayName)
+                        .font(.system(size: 32, weight: .bold))
+                        .foregroundStyle(.white)
+                    Button {
+                        draftName = container.readerDisplayName
+                        showRenameSheet = true
+                    } label: {
+                        Image(systemName: "pencil")
                             .font(.caption.bold())
                             .foregroundStyle(AuroraTheme.accentSecondary)
-                        Text(featured.title)
-                            .font(.title2.bold())
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
-                        if let desc = featured.description, !desc.isEmpty {
-                            Text(desc)
-                                .font(.footnote)
-                                .foregroundStyle(.white.opacity(0.8))
-                                .lineLimit(2)
-                        }
-                        HStack {
-                            Label("Open Title", systemImage: "play.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                                .background(AuroraTheme.pillGradient)
-                                .foregroundStyle(.white)
-                                .clipShape(Capsule())
-                            Spacer()
-                        }
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(AuroraTheme.accent.opacity(0.18)))
                     }
-                    .padding(20)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(AuroraTheme.heroGradient)
-                    .clipShape(RoundedRectangle(cornerRadius: AuroraTheme.cardRadius))
                 }
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Welcome to Bokrd")
-                        .font(.title2.bold())
-                        .foregroundStyle(.white)
-                    Text("Add a manga APK repo or LNReader v3 novel repo under Browse to get started. Zero sources are bundled.")
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.8))
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(AuroraTheme.heroGradient)
-                .clipShape(RoundedRectangle(cornerRadius: AuroraTheme.cardRadius))
             }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 8) {
+                HStack(spacing: 4) {
+                    Image(systemName: "flame.fill")
+                        .font(.caption)
+                        .foregroundStyle(AuroraTheme.accentSecondary)
+                    Text("\(container.readingStats.currentStreakDays)")
+                        .font(.caption.bold())
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(AuroraTheme.surfaceElevated).overlay(Capsule().stroke(AuroraTheme.glassBorder, lineWidth: 1)))
+
+                ZStack(alignment: .bottomTrailing) {
+                    Image(systemName: "person.circle.fill")
+                        .font(.system(size: 46))
+                        .foregroundStyle(AuroraTheme.accent)
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(5)
+                        .background(Circle().fill(AuroraTheme.accent))
+                }
+            }
+        }
+    }
+
+    private var emptyHeroCard: some View {
+        VStack(spacing: 18) {
+            Image(systemName: selectedMedia == .manga ? "book.pages" : "text.book.closed")
+                .font(.system(size: 56))
+                .foregroundStyle(AuroraTheme.accent)
+                .padding(.top, 18)
+
+            VStack(spacing: 6) {
+                Text("Start reading")
+                    .font(.title.bold())
+                    .foregroundStyle(.white)
+                Text("Add sources and find something interesting")
+                    .font(.subheadline)
+                    .foregroundStyle(AuroraTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
+
+            VStack(spacing: 12) {
+                Button(action: onOpenRepos) {
+                    Label("Connect repository", systemImage: "magnifyingglass")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(AuroraTheme.pillGradient)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+
+                Button(action: onOpenBrowseExtensions) {
+                    Label("Add Extension", systemImage: "puzzlepiece.extension.fill")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color(white: 0.34).opacity(0.65))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+            .padding(.top, 6)
+            .padding(.bottom, 12)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 24)
+        .frame(maxWidth: .infinity)
+        .auroraGlassCard(cornerRadius: 28)
+    }
+
+    private func continueHeroCard(_ featured: MediaItem) -> some View {
+        NavigationLink(destination: TitleCardView(item: featured)) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("CONTINUE \(featured.mediaType.rawValue.uppercased())")
+                    .font(.caption.bold())
+                    .foregroundStyle(AuroraTheme.accentSecondary)
+                Text(featured.title)
+                    .font(.title2.bold())
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                if let desc = featured.description, !desc.isEmpty {
+                    Text(desc)
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.78))
+                        .lineLimit(2)
+                }
+                Label("Continue", systemImage: "play.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(AuroraTheme.pillGradient)
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(AuroraTheme.heroGradient)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(AuroraTheme.glassBorder, lineWidth: 1)
+            )
         }
     }
 
@@ -92,19 +198,13 @@ public struct HomeView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Recently Read")
                 .font(.headline)
-                .foregroundStyle(AuroraTheme.textPrimary)
-            if container.recentlyRead.isEmpty {
-                Text("Chapters you read will appear here.")
-                    .font(.footnote)
-                    .foregroundStyle(AuroraTheme.textSecondary)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(container.recentlyRead) { item in
-                            NavigationLink(destination: TitleCardView(item: item)) {
-                                MediaCoverCard(item: item, badgeText: item.mediaType == .manga ? "MANGA" : "NOVEL")
-                                    .frame(width: cardWidth)
-                            }
+                .foregroundStyle(.white)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(filteredRecent) { item in
+                        NavigationLink(destination: TitleCardView(item: item)) {
+                            MediaCoverCard(item: item, badgeText: item.mediaType == .manga ? "MANGA" : "NOVEL")
+                                .frame(width: 118)
                         }
                     }
                 }
@@ -112,46 +212,18 @@ public struct HomeView: View {
         }
     }
 
-    private var quickJumpSection: some View {
-        HStack(spacing: 12) {
-            quickTile(title: "Manga Library", count: container.libraryItems.filter { $0.mediaType == .manga }.count, icon: "book.pages")
-            quickTile(title: "Novel Library", count: container.libraryItems.filter { $0.mediaType == .novel }.count, icon: "text.book.closed")
-        }
+    private var filteredRecent: [MediaItem] {
+        container.recentlyRead.filter { $0.mediaType == selectedMedia }
     }
 
-    private func quickTile(title: String, count: Int, icon: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(AuroraTheme.accentSecondary)
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AuroraTheme.textPrimary)
-            Text("\(count) titles")
-                .font(.caption)
-                .foregroundStyle(AuroraTheme.textSecondary)
-        }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AuroraTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: AuroraTheme.cardRadius))
+    private var filteredLibrary: [MediaItem] {
+        container.libraryItems.filter { $0.mediaType == selectedMedia }
     }
 
-    private var cardWidth: CGFloat {
-        switch container.preferences.homeRecentCardStyle {
-        case .poster: return 118
-        case .wide: return 180
-        case .compact: return 96
-        }
-    }
-
-    private var greetingText: String {
-        let hour = Calendar.current.component(.hour, from: Date())
-        switch hour {
-        case 5..<12: return "Good morning"
-        case 12..<17: return "Good afternoon"
-        default: return "Good evening"
-        }
+    private var greetingQuote: String {
+        selectedMedia == .manga
+            ? "Time to turn the next page..."
+            : "Every chapter opens a new world..."
     }
 }
 #endif

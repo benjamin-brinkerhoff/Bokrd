@@ -4,8 +4,9 @@ import BokrdDomain
 
 public struct LibraryView: View {
     @EnvironmentObject private var container: AppContainer
-    @State private var selectedType: MediaType?
+    @State private var selectedType: MediaType = .manga
     @State private var searchText = ""
+    @State private var showSearch = false
 
     private let columns = [
         GridItem(.adaptive(minimum: 110), spacing: 12)
@@ -15,43 +16,75 @@ public struct LibraryView: View {
 
     public var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
-                Picker("Media Type", selection: $selectedType) {
-                    Text("All").tag(MediaType?.none)
-                    Text("Manga").tag(MediaType?.some(.manga))
-                    Text("Novels").tag(MediaType?.some(.novel))
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
+            ZStack {
+                AuroraBackdrop()
+                VStack(spacing: 16) {
+                    // Tadami "Titles" header with circular glass buttons
+                    HStack {
+                        Text("Titles")
+                            .font(.system(size: 30, weight: .bold))
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Button { showSearch.toggle() } label: {
+                            Image(systemName: "magnifyingglass").auroraCircleIconButton()
+                        }
+                        Menu {
+                            Toggle("Downloaded Only", isOn: $container.downloadedOnly)
+                        } label: {
+                            Image(systemName: "line.3.horizontal.decrease").auroraCircleIconButton()
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
 
-                if filteredItems.isEmpty {
-                    ContentUnavailableView(
-                        "Your Library Is Empty",
-                        systemImage: "books.vertical",
-                        description: Text("Browse sources and add manga or novels to your library.")
+                    if showSearch {
+                        TextField("Filter titles...", text: $searchText)
+                            .padding(12)
+                            .auroraGlassCard(cornerRadius: 14)
+                            .padding(.horizontal, 16)
+                    }
+
+                    AuroraPillSwitcher(
+                        options: [(.manga, "Manga"), (.novel, "Novel")],
+                        selection: $selectedType
                     )
-                } else {
-                    ScrollView {
-                        LazyVGrid(columns: columns, spacing: 16) {
-                            ForEach(filteredItems) { item in
-                                NavigationLink(destination: TitleCardView(item: item)) {
-                                    MediaCoverCard(item: item, badgeText: item.mediaType == .novel ? "NOVEL" : nil)
+                    .padding(.horizontal, 16)
+
+                    if filteredItems.isEmpty {
+                        Spacer()
+                        VStack(spacing: 12) {
+                            Text("Σ(ಠ_ಠ)")
+                                .font(.system(size: 46, weight: .regular))
+                                .foregroundStyle(.white.opacity(0.85))
+                            Text("Category is empty")
+                                .font(.headline)
+                                .foregroundStyle(AuroraTheme.textSecondary)
+                        }
+                        Spacer()
+                    } else {
+                        ScrollView {
+                            LazyVGrid(columns: columns, spacing: 16) {
+                                ForEach(filteredItems) { item in
+                                    NavigationLink(destination: TitleCardView(item: item)) {
+                                        MediaCoverCard(item: item, badgeText: item.mediaType == .novel ? "NOVEL" : nil)
+                                    }
                                 }
                             }
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 100)
                         }
-                        .padding()
                     }
                 }
             }
-            .background(AuroraTheme.background.ignoresSafeArea())
-            .navigationTitle("Library")
-            .searchable(text: $searchText, prompt: "Filter library")
+            #if os(iOS)
+            .navigationBarHidden(true)
+            #endif
         }
     }
 
     private var filteredItems: [MediaItem] {
         container.libraryItems.filter { item in
-            let matchesType = selectedType == nil || item.mediaType == selectedType
+            let matchesType = item.mediaType == selectedType
             let matchesQuery = searchText.isEmpty || item.title.localizedCaseInsensitiveContains(searchText)
             return matchesType && matchesQuery
         }
