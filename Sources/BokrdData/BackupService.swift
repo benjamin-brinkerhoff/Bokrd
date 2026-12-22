@@ -63,7 +63,16 @@ public final class BackupService: Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let payload = try decoder.decode(BokrdBackupPayload.self, from: data)
+        try apply(payload: payload)
+    }
 
+    public func importTachibk(_ data: Data) throws -> TachibkImportSummary {
+        let (payload, summary) = try TachibkBackupDecoder.decode(data: data)
+        try apply(payload: payload)
+        return summary
+    }
+
+    private func apply(payload: BokrdBackupPayload) throws {
         for category in payload.categories {
             try library.upsertCategory(category)
         }

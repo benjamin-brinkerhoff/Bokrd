@@ -582,6 +582,27 @@ public final class AppContainer: ObservableObject {
         }
     }
 
+    public func importBackupFile(url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            let ext = url.pathExtension.lowercased()
+            if ext == "json" {
+                try backupService.importJSON(data)
+                reloadAll()
+                activeStatusMessage = "JSON backup restored successfully."
+            } else {
+                let summary = try backupService.importTachibk(data)
+                reloadAll()
+                activeStatusMessage = summary.descriptionText
+            }
+        } catch {
+            logDiagnostic("Backup import failed: \(error.localizedDescription)")
+            activeErrorMessage = "Failed to import backup: \(error.localizedDescription)"
+        }
+    }
+
     public func extensionStorageBytes() -> Int64 {
         let fm = FileManager.default
         let dir = extensionsDirectory()

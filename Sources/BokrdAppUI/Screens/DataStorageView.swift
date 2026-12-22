@@ -1,11 +1,13 @@
 #if canImport(SwiftUI)
 import SwiftUI
+import UniformTypeIdentifiers
 
 public struct DataStorageView: View {
     @EnvironmentObject private var container: AppContainer
     @State private var backupText = ""
     @State private var showExportSheet = false
     @State private var showImportSheet = false
+    @State private var showFileImporter = false
 
     public init() {}
 
@@ -48,9 +50,21 @@ public struct DataStorageView: View {
                         Text("Backup & Restore")
                             .font(.headline)
                             .foregroundStyle(.white)
-                        Text("Export or restore your library, categories, chapters, history, and connected repositories as JSON.")
+                        Text("Import Tadami / Mihon / Aniyomi .tachibk (.proto.gz) backups directly from Android, or export/restore Bokrd JSON backups.")
                             .font(.caption)
                             .foregroundStyle(AuroraTheme.textSecondary)
+
+                        Button {
+                            showFileImporter = true
+                        } label: {
+                            Label("Import Tadami / Mihon (.tachibk)", systemImage: "doc.badge.arrow.up")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .background(AuroraTheme.pillGradient)
+                                .foregroundStyle(.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
 
                         Button {
                             if let json = container.exportBackupJSON() {
@@ -62,16 +76,15 @@ public struct DataStorageView: View {
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
-                                .background(AuroraTheme.pillGradient)
+                                .auroraGlassCard(cornerRadius: 14)
                                 .foregroundStyle(.white)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
 
                         Button {
                             backupText = ""
                             showImportSheet = true
                         } label: {
-                            Label("Restore From Backup JSON", systemImage: "square.and.arrow.down")
+                            Label("Paste Backup JSON", systemImage: "square.and.arrow.down")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
@@ -87,6 +100,20 @@ public struct DataStorageView: View {
             }
         }
         .navigationTitle("Data & Storage")
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.data, .gzip, .json],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                if let url = urls.first {
+                    container.importBackupFile(url: url)
+                }
+            case .failure(let error):
+                container.activeErrorMessage = error.localizedDescription
+            }
+        }
         .sheet(isPresented: $showExportSheet) {
             NavigationStack {
                 ScrollView {
