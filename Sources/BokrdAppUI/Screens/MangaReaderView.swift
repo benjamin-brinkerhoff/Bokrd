@@ -53,6 +53,9 @@ public struct MangaReaderView: View {
             defer { isLoading = false }
             do {
                 pages = try await container.activeMangaRuntime.pages(sourceId: item.sourceId, chapter: chapter)
+                if !pages.isEmpty {
+                    container.recordReadingSession(item: item, chapter: chapter, durationSeconds: 120, progress: 1, completed: false)
+                }
             } catch {
                 container.handleError(error)
             }

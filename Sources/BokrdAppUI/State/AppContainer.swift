@@ -51,8 +51,11 @@ public final class AppContainer: ObservableObject {
 
     @Published public var activeErrorMessage: String?
     @Published public var activeStatusMessage: String?
+    @Published public var diagnosticLogs: [String] = []
     @Published public var isSyncingRepo: Bool = false
     @Published public var installingPackage: String?
+    @Published public var incognitoMode: Bool = false
+    @Published public var eInkMode: Bool = false
     @Published public var cloudflareChallenge: CloudflareChallengeRequest?
     @Published public var pendingTrustExtension: InstalledExtension?
 
@@ -96,6 +99,7 @@ public final class AppContainer: ObservableObject {
         }
 
         reloadAll()
+        restorePersistedSources()
     }
 
     public func reloadAll() {
@@ -230,9 +234,11 @@ public final class AppContainer: ObservableObject {
                 }
             }
 
+            persistSources()
             pendingTrustExtension = saved
             reloadAll()
         } catch {
+            logDiagnostic("Install manga [\(entry.name)]: \(error.localizedDescription)")
             handleError(error)
         }
     }
@@ -286,6 +292,7 @@ public final class AppContainer: ObservableObject {
             if !loadedNovelSources.contains(where: { $0.id == loaded.id }) {
                 loadedNovelSources.append(loaded)
             }
+            persistSources()
             if !saved.trusted {
                 pendingTrustExtension = saved
             } else {
@@ -293,6 +300,7 @@ public final class AppContainer: ObservableObject {
             }
             reloadAll()
         } catch {
+            logDiagnostic("Install novel [\(entry.name)]: \(error.localizedDescription)")
             handleError(error)
         }
     }
@@ -302,6 +310,7 @@ public final class AppContainer: ObservableObject {
         try? extensionRepository.deleteExtension(packageName: ext.packageName)
         loadedMangaSources.removeAll { $0.className == ext.packageName }
         loadedNovelSources.removeAll { $0.pluginId == ext.packageName }
+        persistSources()
         reloadAll()
     }
 
@@ -309,23 +318,87 @@ public final class AppContainer: ObservableObject {
         do {
             try extensionRepository.setExtensionTrusted(packageName: ext.packageName, trusted: true)
             pendingTrustExtension = nil
+            persistSources()
             reloadAll()
             if ext.kind == .mangaApk {
                 let apkURL = URL(fileURLWithPath: ext.localPath)
-                Task {
+                let runtime = activeMangaRuntime
+                Task.detached(priority: .userInitiated) { [weak self] in
                     do {
-                        let sources = try await activeMangaRuntime.loadExtension(from: apkURL)
-                        for src in sources where !loadedMangaSources.contains(where: { $0.id == src.id }) {
-                            loadedMangaSources.append(src)
+                        let sources = try await runtime.loadExtension(from: apkURL)
+                        await MainActor.run {
+                            guard let self else { return }
+                            for src in sources where !self.loadedMangaSources.contains(where: { $0.id == src.id }) {
+                                self.loadedMangaSources.append(src)
+                            }
+                            self.persistSources()
+                            self.activeStatusMessage = "Trusted and loaded \(ext.name)."
                         }
-                        activeStatusMessage = "Trusted and loaded \(ext.name)."
                     } catch {
-                        activeErrorMessage = "Trusted \(ext.name), but runtime reported: \(error.localizedDescription)"
+                        await MainActor.run {
+                            guard let self else { return }
+                            self.logDiagnostic("Load [\(ext.name)]: \(error.localizedDescription)")
+                            self.activeErrorMessage = "Trusted \(ext.name), but runtime reported: \(error.localizedDescription)"
+                        }
                     }
                 }
             }
         } catch {
+            logDiagnostic("Trust [\(ext.name)]: \(error.localizedDescription)")
             activeErrorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Categories, Diagnostics & Cookies
+
+    public func createCategory(name: String, defaultMediaType: MediaType) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let cat = BokrdDomain.Category(name: trimmed, sortOrder: categories.count, defaultMediaType: defaultMediaType)
+        try? libraryRepository.upsertCategory(cat)
+        reloadAll()
+    }
+
+    public func deleteCategory(_ category: BokrdDomain.Category) {
+        try? libraryRepository.deleteCategory(id: category.id)
+        reloadAll()
+    }
+
+    public func logDiagnostic(_ message: String) {
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        diagnosticLogs.insert("[\(stamp)] \(message)", at: 0)
+        if diagnosticLogs.count > 100 {
+            diagnosticLogs = Array(diagnosticLogs.prefix(100))
+        }
+    }
+
+    public func clearCookies() {
+        let storage = HTTPCookieStorage.shared
+        storage.cookies?.forEach { storage.deleteCookie($0) }
+        activeStatusMessage = "Cleared all stored cookies."
+    }
+
+    public func persistSources() {
+        struct StoredMangaSource: Codable { let id: Int64; let name: String; let lang: String; let baseUrl: String; let supportsLatest: Bool; let isNsfw: Bool; let className: String }
+        struct StoredNovelSource: Codable { let id: Int64; let pluginId: String; let name: String; let lang: String; let siteUrl: String; let iconUrl: String?; let version: String }
+        let m = loadedMangaSources.map { StoredMangaSource(id: $0.id, name: $0.name, lang: $0.lang, baseUrl: $0.baseUrl, supportsLatest: $0.supportsLatest, isNsfw: $0.isNsfw, className: $0.className) }
+        let n = loadedNovelSources.map { StoredNovelSource(id: $0.id, pluginId: $0.pluginId, name: $0.name, lang: $0.lang, siteUrl: $0.siteUrl, iconUrl: $0.iconUrl, version: $0.version) }
+        if let md = try? JSONEncoder().encode(m) { UserDefaults.standard.set(md, forKey: "bokrd.sources.manga") }
+        if let nd = try? JSONEncoder().encode(n) { UserDefaults.standard.set(nd, forKey: "bokrd.sources.novel") }
+    }
+
+    private func restorePersistedSources() {
+        struct StoredMangaSource: Codable { let id: Int64; let name: String; let lang: String; let baseUrl: String; let supportsLatest: Bool; let isNsfw: Bool; let className: String }
+        struct StoredNovelSource: Codable { let id: Int64; let pluginId: String; let name: String; let lang: String; let siteUrl: String; let iconUrl: String?; let version: String }
+        if let md = UserDefaults.standard.data(forKey: "bokrd.sources.manga"),
+           let decoded = try? JSONDecoder().decode([StoredMangaSource].self, from: md)
+        {
+            loadedMangaSources = decoded.map { LoadedMangaSource(id: $0.id, name: $0.name, lang: $0.lang, baseUrl: $0.baseUrl, supportsLatest: $0.supportsLatest, isNsfw: $0.isNsfw, className: $0.className) }
+        }
+        if let nd = UserDefaults.standard.data(forKey: "bokrd.sources.novel"),
+           let decoded = try? JSONDecoder().decode([StoredNovelSource].self, from: nd)
+        {
+            loadedNovelSources = decoded.map { LoadedNovelSource(id: $0.id, pluginId: $0.pluginId, name: $0.name, lang: $0.lang, siteUrl: $0.siteUrl, iconUrl: $0.iconUrl, version: $0.version) }
         }
     }
 
@@ -343,6 +416,7 @@ public final class AppContainer: ObservableObject {
     }
 
     public func recordReadingSession(item: MediaItem, chapter: Chapter, durationSeconds: Int = 60, progress: Int = 0, completed: Bool = false) {
+        guard !incognitoMode else { return }
         do {
             try libraryRepository.updateChapterProgress(chapterId: chapter.id, lastPageRead: progress, read: completed || chapter.read)
             try libraryRepository.recordHistory(HistoryEntry(chapterId: chapter.id, mediaItemId: item.id, readAt: Date(), durationSeconds: durationSeconds))

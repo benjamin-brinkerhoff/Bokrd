@@ -26,6 +26,9 @@ public struct BrowseView: View {
                             .font(.system(size: 30, weight: .bold))
                             .foregroundStyle(.white)
                         Spacer()
+                        NavigationLink(destination: GlobalSearchView()) {
+                            Image(systemName: "magnifyingglass").auroraCircleIconButton()
+                        }
                         Button {
                             selectedSubTab = 2
                             showAddRepo = true
@@ -90,22 +93,44 @@ public struct BrowseView: View {
             } else {
                 ForEach(sources) { src in
                     HStack(spacing: 14) {
-                        Image(systemName: "book.pages.fill")
-                            .font(.title2)
-                            .foregroundStyle(AuroraTheme.accent)
-                            .frame(width: 44, height: 44)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(AuroraTheme.accent.opacity(0.14)))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(src.name).font(.headline).foregroundStyle(.white)
-                            Text("\(src.lang.uppercased()) • \(src.baseUrl)")
-                                .font(.caption)
-                                .foregroundStyle(AuroraTheme.textSecondary)
-                                .lineLimit(1)
+                        NavigationLink(
+                            destination: SourceCatalogView(
+                                sourceId: src.id,
+                                sourceName: src.name,
+                                mediaType: .manga,
+                                baseUrl: src.baseUrl,
+                                initialMode: 0
+                            )
+                        ) {
+                            HStack(spacing: 14) {
+                                Image(systemName: "book.pages.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(AuroraTheme.accent)
+                                    .frame(width: 44, height: 44)
+                                    .background(RoundedRectangle(cornerRadius: 12).fill(AuroraTheme.accent.opacity(0.14)))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(src.name).font(.headline).foregroundStyle(.white)
+                                    Text("\(src.lang.uppercased()) • \(src.baseUrl)")
+                                        .font(.caption)
+                                        .foregroundStyle(AuroraTheme.textSecondary)
+                                        .lineLimit(1)
+                                }
+                            }
                         }
                         Spacer()
-                        Text("Latest")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(AuroraTheme.accentSecondary)
+                        NavigationLink(
+                            destination: SourceCatalogView(
+                                sourceId: src.id,
+                                sourceName: src.name,
+                                mediaType: .manga,
+                                baseUrl: src.baseUrl,
+                                initialMode: 1
+                            )
+                        ) {
+                            Text("Latest")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(AuroraTheme.accentSecondary)
+                        }
                     }
                     .padding(14)
                     .auroraGlassCard(cornerRadius: AuroraTheme.rowRadius)
@@ -119,23 +144,36 @@ public struct BrowseView: View {
                 emptyBox(icon: "text.book.closed", title: "No novel sources installed", subtitle: "Sync a novel repo (index.pb or plugins.min.json) and install plugins.")
             } else {
                 ForEach(sources) { src in
-                    HStack(spacing: 14) {
-                        Image(systemName: "text.book.closed.fill")
-                            .font(.title2)
-                            .foregroundStyle(AuroraTheme.accent)
-                            .frame(width: 44, height: 44)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(AuroraTheme.accent.opacity(0.14)))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(src.name).font(.headline).foregroundStyle(.white)
-                            Text("\(src.lang) • \(src.siteUrl)")
-                                .font(.caption)
+                    NavigationLink(
+                        destination: SourceCatalogView(
+                            sourceId: src.id,
+                            sourceName: src.name,
+                            mediaType: .novel,
+                            baseUrl: src.siteUrl,
+                            initialMode: 0
+                        )
+                    ) {
+                        HStack(spacing: 14) {
+                            Image(systemName: "text.book.closed.fill")
+                                .font(.title2)
+                                .foregroundStyle(AuroraTheme.accent)
+                                .frame(width: 44, height: 44)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(AuroraTheme.accent.opacity(0.14)))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(src.name).font(.headline).foregroundStyle(.white)
+                                Text("\(src.lang) • \(src.siteUrl)")
+                                    .font(.caption)
+                                    .foregroundStyle(AuroraTheme.textSecondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.bold())
                                 .foregroundStyle(AuroraTheme.textSecondary)
-                                .lineLimit(1)
                         }
-                        Spacer()
+                        .padding(14)
+                        .auroraGlassCard(cornerRadius: AuroraTheme.rowRadius)
                     }
-                    .padding(14)
-                    .auroraGlassCard(cornerRadius: AuroraTheme.rowRadius)
                 }
             }
         }

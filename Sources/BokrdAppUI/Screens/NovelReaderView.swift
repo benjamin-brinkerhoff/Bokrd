@@ -21,7 +21,7 @@ public struct NovelReaderView: View {
                 ProgressView("Loading chapter...")
                     .padding(.top, 80)
             } else {
-                Text(contentText.isEmpty ? "Install an LNReader v3 novel plugin to read this chapter." : contentText)
+                Text(renderedText)
                     .font(.system(size: container.preferences.novelFontSize, design: .serif))
                     .lineSpacing(container.preferences.novelLineSpacing)
                     .foregroundStyle(foregroundColor)
@@ -75,10 +75,23 @@ public struct NovelReaderView: View {
             defer { isLoading = false }
             do {
                 contentText = try await container.novelRuntime.chapterContent(sourceId: item.sourceId, chapter: chapter)
+                container.recordReadingSession(item: item, chapter: chapter, durationSeconds: 120, progress: 100, completed: true)
             } catch {
                 container.handleError(error)
             }
         }
+    }
+
+    private var renderedText: String {
+        guard !contentText.isEmpty else {
+            return "Install an LNReader v3 novel plugin to read this chapter."
+        }
+        let withBreaks = contentText
+            .replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: "</p>", with: "\n\n", options: .caseInsensitive)
+        return withBreaks
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var backgroundColor: Color {
