@@ -1,0 +1,291 @@
+import Foundation
+import BokrdDexVM
+import BokrdExtensionAPI
+
+/// Coordinates native Swift shims for Java, Kotlin, JSON, OkHttp, Jsoup, Android, Rx, and Tachiyomi source-api classes.
+public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
+    public let transport: HttpTransport
+    public var currentSourceId: Int64 = 0
+
+    public init(transport: HttpTransport = URLSessionHttpTransport()) {
+        self.transport = transport
+    }
+
+    private static let handledPrefixes: [String] = [
+        "Ljava/lang/",
+        "Ljava/util/",
+        "Ljava/net/",
+        "Lkotlin/",
+        "Lorg/json/",
+        "Lcom/google/gson/",
+        "Lokhttp3/",
+        "Lorg/jsoup/",
+        "Landroid/",
+        "Lrx/",
+        "Leu/kanade/tachiyomi/"
+    ]
+
+    public func handlesClass(_ descriptor: String) -> Bool {
+        Self.handledPrefixes.contains { descriptor.hasPrefix($0) }
+    }
+
+    public func construct(className: String, descriptor: String, args: [DexValue], interpreter: DexInterpreter) throws -> DexObject {
+        switch className {
+        case "Ljava/lang/StringBuilder;", "Ljava/lang/StringBuffer;":
+            let initial = args.first?.asString ?? ""
+            return DexNativeObject(className: className, payload: initial)
+        case "Ljava/util/ArrayList;", "Ljava/util/LinkedList;":
+            return DexNativeObject(className: className, payload: [DexValue]())
+        case "Ljava/util/HashMap;", "Ljava/util/LinkedHashMap;":
+            return DexNativeObject(className: className, payload: [String: DexValue]())
+        case "Ljava/util/HashSet;":
+            return DexNativeObject(className: className, payload: [String]())
+        case "Lorg/json/JSONObject;":
+            let raw = args.first?.asString ?? "{}"
+            let dict = (try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any]) ?? [:]
+            return DexNativeObject(className: className, payload: dict)
+        case "Lorg/json/JSONArray;":
+            let raw = args.first?.asString ?? "[]"
+            let arr = (try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [Any]) ?? []
+            return DexNativeObject(className: className, payload: arr)
+        case "Lokhttp3/Request$Builder;":
+            return DexNativeObject(className: className, payload: OkHttpRequestBuilder())
+        case "Lokhttp3/Headers$Builder;":
+            return DexNativeObject(className: className, payload: [String: String]())
+        case "Lokhttp3/FormBody$Builder;":
+            return DexNativeObject(className: className, payload: [(String, String)]())
+        case "Lokhttp3/OkHttpClient$Builder;":
+            return DexNativeObject(className: className, payload: OkHttpClientState())
+        case "Leu/kanade/tachiyomi/source/model/SMangaImpl;":
+            return DexClassInstance(className: className)
+        case "Leu/kanade/tachiyomi/source/model/SChapterImpl;":
+            return DexClassInstance(className: className)
+        case "Leu/kanade/tachiyomi/source/model/Page;":
+            let inst = DexClassInstance(className: className)
+            if args.count >= 1 { inst.fields["index"] = args[0] }
+            if args.count >= 2 { inst.fields["url"] = args[1] }
+            if args.count >= 3 { inst.fields["imageUrl"] = args[2] }
+            return inst
+        case "Leu/kanade/tachiyomi/source/model/MangasPage;":
+            let inst = DexClassInstance(className: className)
+            if args.count >= 1 { inst.fields["mangas"] = args[0] }
+            if args.count >= 2 { inst.fields["hasNextPage"] = args[1] }
+            return inst
+        case "Leu/kanade/tachiyomi/source/model/FilterList;":
+            return DexClassInstance(className: className)
+        default:
+            return DexClassInstance(className: className)
+        }
+    }
+
+    public func invokeStatic(className: String, methodName: String, descriptor: String, args: [DexValue], interpreter: DexInterpreter) throws -> DexValue {
+        switch (className, methodName) {
+        case ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNullParameter"),
+             ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNullExpressionValue"),
+             ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNull"):
+            return .void
+
+        case ("Lorg/jsoup/Jsoup;", "parse"):
+            let html = args.first?.asString ?? ""
+            let baseUri = args.count > 1 ? (args[1].asString ?? "") : ""
+            return try JsoupBridge.parse(html: html, baseUri: baseUri)
+
+        case ("Lcom/google/gson/JsonParser;", "parseString"):
+            let raw = args.first?.asString ?? "{}"
+            let obj = try JSONSerialization.jsonObject(with: Data(raw.utf8))
+            return .object(DexNativeObject(className: "Lcom/google/gson/JsonElement;", payload: obj))
+
+        case ("Ljava/net/URLEncoder;", "encode"):
+            let value = args.first?.asString ?? ""
+            let encoded = value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
+            return .string(encoded)
+
+        case ("Ljava/net/URLDecoder;", "decode"):
+            let value = args.first?.asString ?? ""
+            return .string(value.removingPercentEncoding ?? value)
+
+        case ("Landroid/util/Base64;", "encodeToString"):
+            if let str = args.first?.asString {
+                return .string(Data(str.utf8).base64EncodedString())
+            }
+            return .string("")
+
+        case ("Landroid/util/Base64;", "decode"):
+            let encoded = args.first?.asString ?? ""
+            let decoded = Data(base64Encoded: encoded).map { String(data: $0, encoding: .utf8) ?? "" } ?? ""
+            return .string(decoded)
+
+        case ("Landroid/net/Uri;", "parse"):
+            let raw = args.first?.asString ?? ""
+            return .object(DexNativeObject(className: "Landroid/net/Uri;", payload: URL(string: raw) as Any))
+
+        case ("Leu/kanade/tachiyomi/network/RequestsKt;", "GET"):
+            let urlStr = args.first?.asString ?? ""
+            let headers = (args.count > 1 ? (args[1].asObject as? DexNativeObject)?.payload as? [String: String] : nil) ?? [:]
+            return .object(DexNativeObject(className: "Lokhttp3/Request;", payload: HttpRequestData(url: URL(string: urlStr) ?? URL(string: "about:blank")!, method: "GET", headers: headers)))
+
+        case ("Lrx/Observable;", "just"):
+            return args.first ?? .object(nil)
+
+        case ("Ljava/lang/Integer;", "valueOf"):
+            return args.first ?? .int(0)
+
+        case ("Ljava/lang/Long;", "valueOf"):
+            return args.first ?? .long(0)
+
+        case ("Ljava/lang/String;", "valueOf"):
+            guard let first = args.first else { return .string("null") }
+            if let s = first.asString { return .string(s) }
+            if case .int(let v) = first { return .string(String(v)) }
+            if case .long(let v) = first { return .string(String(v)) }
+            return .string("")
+
+        case ("Landroid/util/Log;", "d"), ("Landroid/util/Log;", "e"), ("Landroid/util/Log;", "i"), ("Landroid/util/Log;", "w"):
+            return .int(0)
+
+        default:
+            return .void
+        }
+    }
+
+    public func invokeVirtual(target: DexObject, methodName: String, descriptor: String, args: [DexValue], interpreter: DexInterpreter) throws -> DexValue {
+        // String operations
+        if let native = target as? DexNativeObject, let str = native.payload as? String, target.className == "Ljava/lang/String;" {
+            return StringBridge.invoke(str, methodName: methodName, args: args)
+        }
+
+        // StringBuilder / StringBuffer
+        if let native = target as? DexNativeObject,
+           (target.className == "Ljava/lang/StringBuilder;" || target.className == "Ljava/lang/StringBuffer;"),
+           var buffer = native.payload as? String
+        {
+            if methodName == "append", let arg = args.first {
+                buffer.append(arg.asString ?? String(arg.asInt))
+                native.payload = buffer
+                return .object(native)
+            }
+            if methodName == "toString" {
+                return .string(buffer)
+            }
+        }
+
+        // ArrayList / LinkedList
+        if let native = target as? DexNativeObject, var list = native.payload as? [DexValue] {
+            switch methodName {
+            case "add":
+                if let item = args.first { list.append(item) }
+                native.payload = list
+                return .bool(true)
+            case "get":
+                let idx = Int(args.first?.asInt ?? 0)
+                return (idx >= 0 && idx < list.count) ? list[idx] : .object(nil)
+            case "size":
+                return .int(Int32(list.count))
+            case "isEmpty":
+                return .bool(list.isEmpty)
+            default:
+                break
+            }
+        }
+
+        // HashMap / LinkedHashMap
+        if let native = target as? DexNativeObject, var map = native.payload as? [String: DexValue] {
+            switch methodName {
+            case "put":
+                if args.count >= 2, let key = args[0].asString {
+                    map[key] = args[1]
+                    native.payload = map
+                    return args[1]
+                }
+                return .object(nil)
+            case "get":
+                if let key = args.first?.asString { return map[key] ?? .object(nil) }
+                return .object(nil)
+            case "size":
+                return .int(Int32(map.count))
+            default:
+                break
+            }
+        }
+
+        // JSONObject / JSONArray / Gson
+        if let jsonResult = try JsonBridge.invokeVirtual(target: target, methodName: methodName, args: args) {
+            return jsonResult
+        }
+
+        // Jsoup
+        if let jsoupResult = try JsoupBridge.invokeVirtual(target: target, methodName: methodName, args: args) {
+            return jsoupResult
+        }
+
+        // OkHttp
+        if let okhttpResult = OkHttpBridge.invokeVirtual(target: target, methodName: methodName, args: args) {
+            return okhttpResult
+        }
+
+        // SharedPreferences backed by namespaced UserDefaults
+        if target.className == "Landroid/content/SharedPreferences;" {
+            let suite = UserDefaults.standard
+            let prefix = "bokrd.ext.\(currentSourceId)."
+            switch methodName {
+            case "getString":
+                let key = args.first?.asString ?? ""
+                let fallback = args.count > 1 ? args[1].asString : nil
+                return .string(suite.string(forKey: prefix + key) ?? fallback)
+            case "getBoolean":
+                let key = args.first?.asString ?? ""
+                let fallback = args.count > 1 ? args[1].asBool : false
+                return .bool(suite.object(forKey: prefix + key) as? Bool ?? fallback)
+            default:
+                break
+            }
+        }
+
+        // Generic SManga/SChapter/Page getter/setter fallback on DexClassInstance
+        if let inst = target as? DexClassInstance {
+            if methodName.hasPrefix("set"), args.count >= 1 {
+                let rawKey = String(methodName.dropFirst(3))
+                let key = rawKey.prefix(1).lowercased() + rawKey.dropFirst()
+                inst.fields[key] = args[0]
+                return .void
+            }
+            if methodName.hasPrefix("get") {
+                let rawKey = String(methodName.dropFirst(3))
+                let key = rawKey.prefix(1).lowercased() + rawKey.dropFirst()
+                return inst.fields[key] ?? .object(nil)
+            }
+        }
+
+        return .void
+    }
+}
+
+enum StringBridge {
+    static func invoke(_ str: String, methodName: String, args: [DexValue]) -> DexValue {
+        switch methodName {
+        case "length": return .int(Int32(str.count))
+        case "isEmpty": return .bool(str.isEmpty)
+        case "trim": return .string(str.trimmingCharacters(in: .whitespacesAndNewlines))
+        case "toLowerCase": return .string(str.lowercased())
+        case "toUpperCase": return .string(str.uppercased())
+        case "contains": return .bool(str.contains(args.first?.asString ?? ""))
+        case "startsWith": return .bool(str.hasPrefix(args.first?.asString ?? ""))
+        case "endsWith": return .bool(str.hasSuffix(args.first?.asString ?? ""))
+        case "equals": return .bool(str == (args.first?.asString ?? ""))
+        case "equalsIgnoreCase": return .bool(str.caseInsensitiveCompare(args.first?.asString ?? "") == .orderedSame)
+        case "replace":
+            let a = args.first?.asString ?? ""
+            let b = args.count > 1 ? (args[1].asString ?? "") : ""
+            return .string(str.replacingOccurrences(of: a, with: b))
+        case "substring":
+            let start = max(0, Int(args.first?.asInt ?? 0))
+            let end = args.count > 1 ? min(str.count, Int(args[1].asInt)) : str.count
+            guard start <= end, start <= str.count else { return .string("") }
+            let sIdx = str.index(str.startIndex, offsetBy: start)
+            let eIdx = str.index(str.startIndex, offsetBy: end)
+            return .string(String(str[sIdx..<eIdx]))
+        case "toString": return .string(str)
+        default: return .string(str)
+        }
+    }
+}
