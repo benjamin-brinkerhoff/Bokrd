@@ -263,8 +263,29 @@ public final class DexInterpreter: @unchecked Sendable {
                 try setReg(aa, .int(Int32(bitPattern: raw)))
                 pc += 3
 
+            case 0x15: // const/high16
+                let raw = UInt32(try readInsn(pc + 1)) << 16
+                try setReg(aa, .int(Int32(bitPattern: raw)))
+                pc += 2
+
             case 0x16: // const-wide/16
                 try setReg(aa, .long(Int64(Int16(bitPattern: try readInsn(pc + 1)))))
+                pc += 2
+
+            case 0x17: // const-wide/32
+                let raw = UInt32(try readInsn(pc + 1)) | (UInt32(try readInsn(pc + 2)) << 16)
+                try setReg(aa, .long(Int64(Int32(bitPattern: raw))))
+                pc += 3
+
+            case 0x18: // const-wide
+                let lo = UInt64(try readInsn(pc + 1)) | (UInt64(try readInsn(pc + 2)) << 16)
+                let hi = UInt64(try readInsn(pc + 3)) | (UInt64(try readInsn(pc + 4)) << 16)
+                try setReg(aa, .long(Int64(bitPattern: lo | (hi << 32))))
+                pc += 5
+
+            case 0x19: // const-wide/high16
+                let hi = UInt64(try readInsn(pc + 1)) << 48
+                try setReg(aa, .long(Int64(bitPattern: hi)))
                 pc += 2
 
             case 0x1a: // const-string
@@ -278,6 +299,22 @@ public final class DexInterpreter: @unchecked Sendable {
                 let str = (dex != nil && strIdx < dex!.strings.count) ? dex!.strings[strIdx] : ""
                 try setReg(aa, .string(str))
                 pc += 3
+
+            case 0x1c: // const-class
+                let typeIdx = Int(try readInsn(pc + 1))
+                let clsName = (dex != nil && typeIdx < dex!.types.count) ? dex!.types[typeIdx] : "Ljava/lang/Object;"
+                try setReg(aa, .object(DexNativeObject(className: "Ljava/lang/Class;", payload: clsName)))
+                pc += 2
+
+            case 0x21: // array-length
+                let dst = aa & 0x0f
+                let src = (aa >> 4) & 0x0f
+                if let arr = (try getReg(src)).asObject as? DexArrayObject {
+                    try setReg(dst, .int(Int32(arr.elements.count)))
+                } else {
+                    try setReg(dst, .int(0))
+                }
+                pc += 1
 
             case 0x22: // new-instance
                 let typeIdx = Int(try readInsn(pc + 1))
@@ -294,6 +331,34 @@ public final class DexInterpreter: @unchecked Sendable {
                 try setReg(dst, .object(DexArrayObject(className: clsName, count: size)))
                 pc += 2
 
+            case 0x24: // filled-new-array (35c)
+                let count = min(5, (aa >> 4) & 0x0f)
+                let typeIdx = Int(try readInsn(pc + 1))
+                let regWord = try readInsn(pc + 2)
+                let regList = [
+                    Int(regWord & 0x0f),
+                    Int((regWord >> 4) & 0x0f),
+                    Int((regWord >> 8) & 0x0f),
+                    Int((regWord >> 12) & 0x0f),
+                    aa & 0x0f
+                ]
+                let clsName = (dex != nil && typeIdx < dex!.types.count) ? dex!.types[typeIdx] : "[Ljava/lang/Object;"
+                let elems = try (0..<count).map { try getReg(regList[$0]) }
+                lastResult = .object(DexArrayObject(className: clsName, elements: elems))
+                pc += 3
+
+            case 0x25: // filled-new-array/range (3rc)
+                let count = min(1024, aa)
+                let typeIdx = Int(try readInsn(pc + 1))
+                let firstReg = Int(try readInsn(pc + 2))
+                let clsName = (dex != nil && typeIdx < dex!.types.count) ? dex!.types[typeIdx] : "[Ljava/lang/Object;"
+                let elems = try (0..<count).map { try getReg(firstReg + $0) }
+                lastResult = .object(DexArrayObject(className: clsName, elements: elems))
+                pc += 3
+
+            case 0x26: // fill-array-data (31t)
+                pc += 3
+
             case 0x27: // throw
                 let val = try getReg(aa)
                 let msg = val.asString ?? val.asObject?.className ?? "DexException"
@@ -304,6 +369,32 @@ public final class DexInterpreter: @unchecked Sendable {
 
             case 0x29: // goto/16
                 try safeJump(Int(Int16(bitPattern: try readInsn(pc + 1))))
+
+            case 0x2a: // goto/32
+                let raw = UInt32(try readInsn(pc + 1)) | (UInt32(try readInsn(pc + 2)) << 16)
+                try safeJump(Int(Int32(bitPattern: raw)))
+
+            case 0x2b, 0x2c: // packed-switch / sparse-switch (fallthrough safe stub)
+                pc += 3
+
+            case 0x2d, 0x2e, 0x2f, 0x30, 0x31: // cmpl/cmpg float/double, cmp-long
+                let w1 = try readInsn(pc + 1)
+                let b = try getReg(Int(w1 & 0xff))
+                let c = try getReg(Int((w1 >> 8) & 0xff))
+                let cmp: Int32
+                if opcode == 0x31 {
+                    cmp = b.asLong < c.asLong ? -1 : (b.asLong > c.asLong ? 1 : 0)
+                } else {
+                    let bd = b.asDouble
+                    let cd = c.asDouble
+                    if bd.isNaN || cd.isNaN {
+                        cmp = (opcode == 0x2e || opcode == 0x30) ? 1 : -1
+                    } else {
+                        cmp = bd < cd ? -1 : (bd > cd ? 1 : 0)
+                    }
+                }
+                try setReg(aa, .int(cmp))
+                pc += 2
 
             case 0x32, 0x33, 0x34, 0x35, 0x36, 0x37: // if-eq..if-le
                 let a = (try getReg(aa & 0x0f)).asInt
@@ -336,7 +427,7 @@ public final class DexInterpreter: @unchecked Sendable {
                 }
                 if cond { try safeJump(offset) } else { pc += 2 }
 
-            case 0x44, 0x45, 0x46: // aget, aget-wide, aget-object
+            case 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a: // aget*
                 let w1 = try readInsn(pc + 1)
                 let arrReg = Int(w1 & 0xff)
                 let idxReg = Int((w1 >> 8) & 0xff)
@@ -346,7 +437,7 @@ public final class DexInterpreter: @unchecked Sendable {
                 }
                 pc += 2
 
-            case 0x4b, 0x4c, 0x4d: // aput, aput-wide, aput-object
+            case 0x4b, 0x4c, 0x4d, 0x4e, 0x4f, 0x50, 0x51: // aput*
                 let w1 = try readInsn(pc + 1)
                 let arrReg = Int(w1 & 0xff)
                 let idxReg = Int((w1 >> 8) & 0xff)
@@ -358,7 +449,7 @@ public final class DexInterpreter: @unchecked Sendable {
                 }
                 pc += 2
 
-            case 0x52, 0x53, 0x54, 0x55: // iget, iget-wide, iget-object, iget-boolean
+            case 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58: // iget*
                 let dst = aa & 0x0f
                 let objReg = (aa >> 4) & 0x0f
                 let fieldIdx = Int(try readInsn(pc + 1))
@@ -367,7 +458,7 @@ public final class DexInterpreter: @unchecked Sendable {
                 }
                 pc += 2
 
-            case 0x59, 0x5a, 0x5b, 0x5c: // iput, iput-wide, iput-object, iput-boolean
+            case 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f: // iput*
                 let src = aa & 0x0f
                 let objReg = (aa >> 4) & 0x0f
                 let fieldIdx = Int(try readInsn(pc + 1))
@@ -376,7 +467,7 @@ public final class DexInterpreter: @unchecked Sendable {
                 }
                 pc += 2
 
-            case 0x60, 0x61, 0x62, 0x63: // sget*
+            case 0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66: // sget*
                 let fieldIdx = Int(try readInsn(pc + 1))
                 if let dex, fieldIdx < dex.fields.count {
                     let ref = dex.fields[fieldIdx]
@@ -393,7 +484,7 @@ public final class DexInterpreter: @unchecked Sendable {
                 }
                 pc += 2
 
-            case 0x67, 0x68, 0x69, 0x6a: // sput*
+            case 0x67, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d: // sput*
                 let fieldIdx = Int(try readInsn(pc + 1))
                 if let dex, fieldIdx < dex.fields.count {
                     let ref = dex.fields[fieldIdx]
@@ -449,6 +540,76 @@ public final class DexInterpreter: @unchecked Sendable {
                 }
                 pc += 3
 
+            case 0x74, 0x75, 0x76, 0x77, 0x78: // invoke-*/range (3rc)
+                let count = min(1024, aa)
+                let methodIdx = Int(try readInsn(pc + 1))
+                let firstReg = Int(try readInsn(pc + 2))
+                if let dex, methodIdx < dex.methods.count {
+                    let ref = dex.methods[methodIdx]
+                    let isStatic = opcode == 0x77
+                    let isExact = (opcode == 0x75 || opcode == 0x76)
+                    let allArgs = try (0..<count).map { try getReg(firstReg + $0) }
+                    do {
+                        if isStatic {
+                            try ensureClassInitialized(ref.className)
+                            lastResult = try invokeMethod(className: ref.className, methodName: ref.name, descriptor: ref.descriptor, receiver: nil, args: allArgs)
+                        } else if let receiver = allArgs.first?.asObject {
+                            let callArgs = Array(allArgs.dropFirst())
+                            if ref.name == "<init>",
+                               receiver.className == ref.className,
+                               let bridge = findBridge(for: ref.className),
+                               !(receiver is DexNativeObject)
+                            {
+                                let constructed = try bridge.construct(className: ref.className, descriptor: ref.descriptor, args: callArgs, interpreter: self)
+                                try setReg(firstReg, .object(constructed))
+                                lastResult = .void
+                            } else {
+                                lastResult = try invokeMethod(
+                                    className: ref.className,
+                                    methodName: ref.name,
+                                    descriptor: ref.descriptor,
+                                    receiver: receiver,
+                                    args: callArgs,
+                                    useExactClass: isExact
+                                )
+                            }
+                        }
+                    } catch {
+                        try throwOrHandle(error)
+                        continue
+                    }
+                }
+                pc += 3
+
+            case 0x7b, 0x7c, 0x7d, 0x7e, 0x7f, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8d, 0x8e, 0x8f:
+                let dst = aa & 0x0f
+                let src = (aa >> 4) & 0x0f
+                let v = try getReg(src)
+                switch opcode {
+                case 0x7b: try setReg(dst, .int(-v.asInt))
+                case 0x7c: try setReg(dst, .int(~v.asInt))
+                case 0x7d: try setReg(dst, .long(-v.asLong))
+                case 0x7e: try setReg(dst, .long(~v.asLong))
+                case 0x7f: try setReg(dst, .float(-v.asFloat))
+                case 0x80: try setReg(dst, .double(-v.asDouble))
+                case 0x81: try setReg(dst, .long(Int64(v.asInt)))
+                case 0x82: try setReg(dst, .float(Float(v.asInt)))
+                case 0x83: try setReg(dst, .double(Double(v.asInt)))
+                case 0x84: try setReg(dst, .int(Int32(truncatingIfNeeded: v.asLong)))
+                case 0x85: try setReg(dst, .float(Float(v.asLong)))
+                case 0x86: try setReg(dst, .double(Double(v.asLong)))
+                case 0x87: try setReg(dst, .int(Int32(v.asFloat)))
+                case 0x88: try setReg(dst, .long(Int64(v.asFloat)))
+                case 0x89: try setReg(dst, .double(Double(v.asFloat)))
+                case 0x8a: try setReg(dst, .int(Int32(v.asDouble)))
+                case 0x8b: try setReg(dst, .long(Int64(v.asDouble)))
+                case 0x8c: try setReg(dst, .float(Float(v.asDouble)))
+                case 0x8d: try setReg(dst, .int(Int32(Int8(truncatingIfNeeded: v.asInt))))
+                case 0x8e: try setReg(dst, .int(Int32(UInt16(truncatingIfNeeded: v.asInt))))
+                default:   try setReg(dst, .int(Int32(Int16(truncatingIfNeeded: v.asInt))))
+                }
+                pc += 1
+
             case 0x1f: // check-cast (no-op stub for v1)
                 pc += 2
 
@@ -460,7 +621,7 @@ public final class DexInterpreter: @unchecked Sendable {
                 try setReg(dst, .bool((try getReg(src)).asObject?.className == targetType))
                 pc += 2
 
-            case 0x90, 0x91, 0x92, 0x93, 0x94: // add/sub/mul/div/rem-int
+            case 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a: // int binary ops
                 let w1 = try readInsn(pc + 1)
                 let b = (try getReg(Int(w1 & 0xff))).asInt
                 let c = (try getReg(Int((w1 >> 8) & 0xff))).asInt
@@ -472,13 +633,38 @@ public final class DexInterpreter: @unchecked Sendable {
                     if c == 0 { try setReg(aa, .int(0)) }
                     else if b == Int32.min && c == -1 { try setReg(aa, .int(Int32.min)) }
                     else { try setReg(aa, .int(b / c)) }
-                default:
+                case 0x94:
                     if c == 0 || (b == Int32.min && c == -1) { try setReg(aa, .int(0)) }
                     else { try setReg(aa, .int(b % c)) }
+                case 0x95: try setReg(aa, .int(b & c))
+                case 0x96: try setReg(aa, .int(b | c))
+                case 0x97: try setReg(aa, .int(b ^ c))
+                case 0x98: try setReg(aa, .int(b &<< (c & 31)))
+                case 0x99: try setReg(aa, .int(b &>> (c & 31)))
+                default:   try setReg(aa, .int(Int32(bitPattern: UInt32(bitPattern: b) &>> UInt32(c & 31))))
                 }
                 pc += 2
 
-            case 0xb0, 0xb1, 0xb2: // add/sub/mul-int/2addr
+            case 0x9b, 0x9c, 0x9d, 0x9e, 0x9f, 0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5: // long binary ops
+                let w1 = try readInsn(pc + 1)
+                let b = (try getReg(Int(w1 & 0xff))).asLong
+                let c = (try getReg(Int((w1 >> 8) & 0xff))).asLong
+                switch opcode {
+                case 0x9b: try setReg(aa, .long(b &+ c))
+                case 0x9c: try setReg(aa, .long(b &- c))
+                case 0x9d: try setReg(aa, .long(b &* c))
+                case 0x9e: try setReg(aa, .long(c == 0 ? 0 : (b == Int64.min && c == -1 ? Int64.min : b / c)))
+                case 0x9f: try setReg(aa, .long(c == 0 || (b == Int64.min && c == -1) ? 0 : b % c))
+                case 0xa0: try setReg(aa, .long(b & c))
+                case 0xa1: try setReg(aa, .long(b | c))
+                case 0xa2: try setReg(aa, .long(b ^ c))
+                case 0xa3: try setReg(aa, .long(b &<< (c & 63)))
+                case 0xa4: try setReg(aa, .long(b &>> (c & 63)))
+                default:   try setReg(aa, .long(Int64(bitPattern: UInt64(bitPattern: b) &>> UInt64(c & 63))))
+                }
+                pc += 2
+
+            case 0xb0, 0xb1, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba: // int/2addr
                 let dst = aa & 0x0f
                 let src = (aa >> 4) & 0x0f
                 let a = (try getReg(dst)).asInt
@@ -486,21 +672,51 @@ public final class DexInterpreter: @unchecked Sendable {
                 switch opcode {
                 case 0xb0: try setReg(dst, .int(a &+ b))
                 case 0xb1: try setReg(dst, .int(a &- b))
-                default:   try setReg(dst, .int(a &* b))
+                case 0xb2: try setReg(dst, .int(a &* b))
+                case 0xb3: try setReg(dst, .int(b == 0 ? 0 : (a == Int32.min && b == -1 ? Int32.min : a / b)))
+                case 0xb4: try setReg(dst, .int(b == 0 || (a == Int32.min && b == -1) ? 0 : a % b))
+                case 0xb5: try setReg(dst, .int(a & b))
+                case 0xb6: try setReg(dst, .int(a | b))
+                case 0xb7: try setReg(dst, .int(a ^ b))
+                case 0xb8: try setReg(dst, .int(a &<< (b & 31)))
+                case 0xb9: try setReg(dst, .int(a &>> (b & 31)))
+                default:   try setReg(dst, .int(Int32(bitPattern: UInt32(bitPattern: a) &>> UInt32(b & 31))))
                 }
                 pc += 1
 
-            case 0xd0, 0xd8: // add-int/lit16, add-int/lit8
+            case 0xd0...0xe2: // int/lit16 and int/lit8
                 let w1 = try readInsn(pc + 1)
-                if opcode == 0xd0 {
+                if opcode <= 0xd7 {
                     let dst = aa & 0x0f
                     let src = (aa >> 4) & 0x0f
+                    let a = (try getReg(src)).asInt
                     let lit = Int32(Int16(bitPattern: w1))
-                    try setReg(dst, .int((try getReg(src)).asInt &+ lit))
+                    switch opcode {
+                    case 0xd0: try setReg(dst, .int(a &+ lit))
+                    case 0xd1: try setReg(dst, .int(lit &- a))
+                    case 0xd2: try setReg(dst, .int(a &* lit))
+                    case 0xd3: try setReg(dst, .int(lit == 0 ? 0 : a / lit))
+                    case 0xd4: try setReg(dst, .int(lit == 0 ? 0 : a % lit))
+                    case 0xd5: try setReg(dst, .int(a & lit))
+                    case 0xd6: try setReg(dst, .int(a | lit))
+                    default:   try setReg(dst, .int(a ^ lit))
+                    }
                 } else {
-                    let src = Int(w1 & 0xff)
+                    let a = (try getReg(Int(w1 & 0xff))).asInt
                     let lit = Int32(Int8(bitPattern: UInt8((w1 >> 8) & 0xff)))
-                    try setReg(aa, .int((try getReg(src)).asInt &+ lit))
+                    switch opcode {
+                    case 0xd8: try setReg(aa, .int(a &+ lit))
+                    case 0xd9: try setReg(aa, .int(lit &- a))
+                    case 0xda: try setReg(aa, .int(a &* lit))
+                    case 0xdb: try setReg(aa, .int(lit == 0 ? 0 : a / lit))
+                    case 0xdc: try setReg(aa, .int(lit == 0 ? 0 : a % lit))
+                    case 0xdd: try setReg(aa, .int(a & lit))
+                    case 0xde: try setReg(aa, .int(a | lit))
+                    case 0xdf: try setReg(aa, .int(a ^ lit))
+                    case 0xe0: try setReg(aa, .int(a &<< (lit & 31)))
+                    case 0xe1: try setReg(aa, .int(a &>> (lit & 31)))
+                    default:   try setReg(aa, .int(Int32(bitPattern: UInt32(bitPattern: a) &>> UInt32(lit & 31))))
+                    }
                 }
                 pc += 2
 

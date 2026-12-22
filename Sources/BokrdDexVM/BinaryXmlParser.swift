@@ -94,9 +94,12 @@ public enum BinaryXmlParser {
                 } else if tagName == "meta-data" {
                     let key = attrs["name"] ?? ""
                     let val = attrs["value"] ?? ""
-                    if key == "tachiyomi.extension.class" && !val.isEmpty {
+                    if (key == "tachiyomi.extension.class"
+                        || key == "tachiyomi.novelextension.class"
+                        || key == "tachiyomix.extension.class") && !val.isEmpty
+                    {
                         extensionClass = val
-                    } else if key == "tachiyomi.extension.nsfw" {
+                    } else if key == "tachiyomi.extension.nsfw" || key == "tachiyomi.novelextension.nsfw" {
                         isNsfw = (val == "1" || val.lowercased() == "true")
                     }
                 }
