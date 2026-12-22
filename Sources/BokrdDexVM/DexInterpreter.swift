@@ -7,6 +7,8 @@ import BokrdExtensionAPI
 /// and enforces a per-call instruction budget to prevent runaway bytecode.
 public final class DexInterpreter: @unchecked Sendable {
     public var instructionBudget: Int
+    public var maxCallDepth: Int = 64
+    private var callDepth: Int = 0
     private var dexFiles: [DexFile] = []
     private var classes: [String: DexClassDef] = [:]
     private var staticFields: [String: DexValue] = [:]
@@ -14,8 +16,9 @@ public final class DexInterpreter: @unchecked Sendable {
     private var bridges: [NativeClassBridge] = []
     private var instructionsExecuted: Int = 0
 
-    public init(instructionBudget: Int = 500_000) {
+    public init(instructionBudget: Int = 500_000, maxCallDepth: Int = 64) {
         self.instructionBudget = instructionBudget
+        self.maxCallDepth = maxCallDepth
     }
 
     public func registerBridge(_ bridge: NativeClassBridge) {
@@ -53,6 +56,7 @@ public final class DexInterpreter: @unchecked Sendable {
 
     public func resetBudget() {
         instructionsExecuted = 0
+        callDepth = 0
     }
 
     public func invoke(
@@ -95,7 +99,9 @@ public final class DexInterpreter: @unchecked Sendable {
 
     private func resolveMethod(className: String, name: String, descriptor: String) -> (DexEncodedMethod, DexFile)? {
         var current: String? = className
-        while let clsName = current, let cls = classes[clsName] {
+        var hops = 0
+        while let clsName = current, let cls = classes[clsName], hops < 32 {
+            hops += 1
             if let method = (cls.directMethods + cls.virtualMethods).first(where: {
                 $0.method.name == name && $0.method.descriptor == descriptor
             }), let dex = findDex(for: clsName) {
@@ -133,8 +139,15 @@ public final class DexInterpreter: @unchecked Sendable {
     }
 
     private func execute(code: DexCodeItem, method: DexMethodRef, dex: DexFile?, args: [DexValue]) throws -> DexValue {
-        var regs = [DexValue](repeating: .int(0), count: max(1, code.registersSize))
-        let paramStart = max(0, code.registersSize - code.insSize)
+        callDepth += 1
+        guard callDepth <= maxCallDepth else {
+            callDepth -= 1
+            throw ExtensionError.executionLimitExceeded(maxCallDepth)
+        }
+        defer { callDepth -= 1 }
+
+        var regs = [DexValue](repeating: .int(0), count: max(1, min(code.registersSize, 4096)))
+        let paramStart = max(0, regs.count - code.insSize)
         for (i, arg) in args.enumerated() where paramStart + i < regs.count {
             regs[paramStart + i] = arg
         }

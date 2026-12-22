@@ -288,6 +288,9 @@ public final class AppContainer: ObservableObject {
             )
             if extName.lowercased() == "js" {
                 _ = try? await novelRuntime.loadPlugin(from: localURL, metadata: loaded)
+            } else if extName.lowercased() == "apk" {
+                // NovelSourcery (index.pb) ships Android APKs; queue for DEX runtime trust/load.
+                savedLogInfo("Saved novel APK extension \(entry.name) — trusting & loading via DEX runtime.")
             }
             if !loadedNovelSources.contains(where: { $0.id == loaded.id }) {
                 loadedNovelSources.append(loaded)
@@ -302,6 +305,37 @@ public final class AppContainer: ObservableObject {
         } catch {
             logDiagnostic("Install novel [\(entry.name)]: \(error.localizedDescription)")
             handleError(error)
+        }
+    }
+
+    private func savedLogInfo(_ message: String) {
+        logDiagnostic(message)
+    }
+
+    /// Ensures a persisted source's backing `.js` or `.apk` is loaded into its runtime before querying it.
+    public func ensureSourceLoaded(sourceId: Int64, mediaType: MediaType) async throws {
+        if mediaType == .novel {
+            guard let src = loadedNovelSources.first(where: { $0.id == sourceId }),
+                  let ext = installedExtensions.first(where: { $0.packageName == src.pluginId })
+            else { return }
+            let url = URL(fileURLWithPath: ext.localPath)
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw ExtensionError.malformedPackage("Missing local plugin file for \(ext.name). Please reinstall it.")
+            }
+            if url.pathExtension.lowercased() == "js" {
+                _ = try await novelRuntime.loadPlugin(from: url, metadata: src)
+            } else {
+                _ = try await activeMangaRuntime.loadExtension(from: url)
+            }
+        } else {
+            guard let src = loadedMangaSources.first(where: { $0.id == sourceId }),
+                  let ext = installedExtensions.first(where: { $0.packageName == src.className })
+            else { return }
+            let url = URL(fileURLWithPath: ext.localPath)
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw ExtensionError.malformedPackage("Missing local APK file for \(ext.name). Please reinstall it.")
+            }
+            _ = try await activeMangaRuntime.loadExtension(from: url)
         }
     }
 
@@ -320,25 +354,33 @@ public final class AppContainer: ObservableObject {
             pendingTrustExtension = nil
             persistSources()
             reloadAll()
-            if ext.kind == .mangaApk {
-                let apkURL = URL(fileURLWithPath: ext.localPath)
+
+            let localURL = URL(fileURLWithPath: ext.localPath)
+            guard FileManager.default.fileExists(atPath: localURL.path) else {
+                logDiagnostic("Trust [\(ext.name)]: file missing at \(ext.localPath)")
+                activeErrorMessage = "Trusted \(ext.name), but its local file is missing. Try reinstalling it."
+                return
+            }
+
+            if localURL.pathExtension.lowercased() == "apk" {
                 let runtime = activeMangaRuntime
+                let extName = ext.name
                 Task.detached(priority: .userInitiated) { [weak self] in
                     do {
-                        let sources = try await runtime.loadExtension(from: apkURL)
+                        let sources = try await runtime.loadExtension(from: localURL)
                         await MainActor.run {
                             guard let self else { return }
                             for src in sources where !self.loadedMangaSources.contains(where: { $0.id == src.id }) {
                                 self.loadedMangaSources.append(src)
                             }
                             self.persistSources()
-                            self.activeStatusMessage = "Trusted and loaded \(ext.name)."
+                            self.activeStatusMessage = "Trusted and loaded \(extName)."
                         }
                     } catch {
                         await MainActor.run {
                             guard let self else { return }
-                            self.logDiagnostic("Load [\(ext.name)]: \(error.localizedDescription)")
-                            self.activeErrorMessage = "Trusted \(ext.name), but runtime reported: \(error.localizedDescription)"
+                            self.logDiagnostic("Load [\(extName)]: \(error.localizedDescription)")
+                            self.activeErrorMessage = "Trusted \(extName), but runtime reported: \(error.localizedDescription)"
                         }
                     }
                 }

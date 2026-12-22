@@ -203,8 +203,17 @@ public struct SourceCatalogView: View {
         defer { isLoading = false }
 
         do {
+            try await container.ensureSourceLoaded(sourceId: sourceId, mediaType: mediaType)
+            let isNovelApk: Bool = {
+                guard mediaType == .novel,
+                      let src = container.loadedNovelSources.first(where: { $0.id == sourceId }),
+                      let ext = container.installedExtensions.first(where: { $0.packageName == src.pluginId })
+                else { return false }
+                return ext.localPath.lowercased().hasSuffix(".apk")
+            }()
+
             let result: MediaPage
-            if mediaType == .manga {
+            if mediaType == .manga || isNovelApk {
                 switch mode {
                 case 0:
                     result = try await container.activeMangaRuntime.popular(sourceId: sourceId, page: page)

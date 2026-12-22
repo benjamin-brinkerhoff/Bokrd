@@ -87,6 +87,17 @@ public struct DexFile: Sendable {
         let classDefsSize = Int(try reader.readUInt32(at: 0x60))
         let classDefsOff = Int(try reader.readUInt32(at: 0x64))
 
+        let maxTableEntries = 200_000
+        guard stringIdsSize <= maxTableEntries,
+              typeIdsSize <= maxTableEntries,
+              protoIdsSize <= maxTableEntries,
+              fieldIdsSize <= maxTableEntries,
+              methodIdsSize <= maxTableEntries,
+              classDefsSize <= maxTableEntries
+        else {
+            throw ExtensionError.malformedPackage("DEX header table count exceeds safe limit")
+        }
+
         // Strings
         var strings: [String] = []
         strings.reserveCapacity(stringIdsSize)
