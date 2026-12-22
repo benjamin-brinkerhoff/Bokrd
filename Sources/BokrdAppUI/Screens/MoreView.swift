@@ -3,108 +3,160 @@ import SwiftUI
 import BokrdDomain
 import BokrdExtensionAPI
 
+/// Tadami Aurora `More` screen matching screenshot `7.jpg` with hairline-rimmed rounded glass cards.
 public struct MoreView: View {
     @EnvironmentObject private var container: AppContainer
-    @State private var showAddRepo = false
-    @State private var newRepoName = ""
-    @State private var newRepoURL = ""
-    @State private var newRepoKind: RepoKind = .mangaApk
 
     public init() {}
 
     public var body: some View {
         NavigationStack {
-            List {
-                Section("Extension Repos") {
-                    ForEach(container.repos) { repo in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(repo.name).font(.headline)
-                                Text("\(repo.kind == .mangaApk ? "Manga APK" : "Novel JS") • \(repo.indexUrl)")
-                                    .font(.caption)
-                                    .foregroundStyle(AuroraTheme.textSecondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            Button("Sync") {
-                                Task { await container.syncRepo(repo) }
-                            }
-                            .buttonStyle(.bordered)
+            ZStack {
+                AuroraBackdrop()
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("More")
+                            .font(.system(size: 32, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.top, 8)
+                            .padding(.bottom, 6)
+
+                        moreLink(title: "History", icon: "clock.arrow.circlepath") {
+                            HistoryView()
                         }
-                        .listRowBackground(AuroraTheme.surface)
-                    }
-                    Button {
-                        showAddRepo = true
-                    } label: {
-                        Label("Add Repository", systemImage: "plus.circle.fill")
-                    }
-                    .listRowBackground(AuroraTheme.surface)
-                }
-
-                Section("Aurora Appearance") {
-                    Picker("Home Card Style", selection: $container.preferences.homeRecentCardStyle) {
-                        ForEach(HomeRecentCardStyle.allCases, id: \.self) { style in
-                            Text(style.rawValue.capitalized).tag(style)
+                        moreLink(title: "Settings", icon: "gearshape.fill") {
+                            SettingsView()
+                        }
+                        moreLink(title: "Manga reader", icon: "book.pages.fill") {
+                            MangaReaderSettingsView()
+                        }
+                        moreLink(title: "Novel Reader", icon: "text.book.closed.fill") {
+                            NovelReaderSettingsView()
+                        }
+                        moreLink(title: "Statistics", icon: "chart.line.uptrend.xyaxis") {
+                            StatisticsView()
+                        }
+                        moreLink(title: "Achievements", icon: "trophy.fill") {
+                            AchievementsView()
+                        }
+                        moreLink(title: "Treasury", icon: "archivebox.fill") {
+                            TreasuryView()
+                        }
+                        moreLink(title: "Data & Storage", icon: "externaldrive.fill") {
+                            DataStorageView()
+                        }
+                        moreLink(
+                            title: "Downloads",
+                            subtitle: container.downloads.isEmpty ? nil : "\(container.downloads.count) queued",
+                            icon: "arrow.down.circle.fill"
+                        ) {
+                            DownloadsView()
                         }
                     }
-                    Picker("Manga Reading Mode", selection: $container.preferences.mangaReadingMode) {
-                        Text("Webtoon").tag(MangaReadingMode.verticalWebtoon)
-                        Text("Paged LTR").tag(MangaReadingMode.pagedLTR)
-                        Text("Paged RTL").tag(MangaReadingMode.pagedRTL)
-                    }
-                    Toggle("Show NSFW Sources", isOn: $container.preferences.showNsfwSources)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 100)
                 }
-                .listRowBackground(AuroraTheme.surface)
-
-                Section("Extension Runtime") {
-                    Toggle("Enhanced ART/JIT Mode (Experimental)", isOn: $container.preferences.preferEnhancedArtRuntime)
-                    Text("Active: \(container.activeMangaRuntime.runtimeMode.displayName)")
-                        .font(.caption)
-                        .foregroundStyle(AuroraTheme.textSecondary)
-                }
-                .listRowBackground(AuroraTheme.surface)
-
-                Section("Library Data") {
-                    LabeledContent("History Entries", value: "\(container.history.count)")
-                    LabeledContent("Downloads Queued", value: "\(container.downloads.count)")
-                    LabeledContent("Categories", value: "\(container.categories.count)")
-                }
-                .listRowBackground(AuroraTheme.surface)
             }
-            .scrollContentBackground(.hidden)
-            .background(AuroraTheme.background.ignoresSafeArea())
-            .navigationTitle("More")
-            .sheet(isPresented: $showAddRepo) {
-                NavigationStack {
-                    Form {
-                        TextField("Repository Name", text: $newRepoName)
-                        TextField("Index URL (index.min.json / plugins.min.json)", text: $newRepoURL)
-                            #if os(iOS)
-                            .textInputAutocapitalization(.never)
-                            #endif
-                            .autocorrectionDisabled()
-                        Picker("Repo Kind", selection: $newRepoKind) {
-                            Text("Manga (Mihon/Tadami APK)").tag(RepoKind.mangaApk)
-                            Text("Novels (LNReader v3 JS)").tag(RepoKind.novelJs)
-                        }
-                    }
-                    .navigationTitle("Add Repository")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { showAddRepo = false }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Save") {
-                                container.addRepo(name: newRepoName, indexUrl: newRepoURL, kind: newRepoKind)
-                                newRepoName = ""
-                                newRepoURL = ""
-                                showAddRepo = false
-                            }
-                        }
+            #if os(iOS)
+            .navigationBarHidden(true)
+            #endif
+        }
+    }
+
+    private func moreLink<Destination: View>(
+        title: String,
+        subtitle: String? = nil,
+        icon: String,
+        @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        NavigationLink(destination: destination()) {
+            HStack(spacing: 16) {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(AuroraTheme.accent)
+                    .frame(width: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline.weight(.medium))
+                        .foregroundStyle(.white)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(AuroraTheme.textSecondary)
                     }
                 }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(AuroraTheme.textSecondary.opacity(0.6))
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+            .auroraGlassCard(cornerRadius: AuroraTheme.rowRadius)
+        }
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject private var container: AppContainer
+
+    var body: some View {
+        Form {
+            Section("Aurora Appearance") {
+                Picker("Home Card Style", selection: $container.preferences.homeRecentCardStyle) {
+                    ForEach(HomeRecentCardStyle.allCases, id: \.self) { style in
+                        Text(style.rawValue.capitalized).tag(style)
+                    }
+                }
+                Toggle("Show NSFW Sources", isOn: $container.preferences.showNsfwSources)
+            }
+            Section("Extension Runtime") {
+                Toggle("Enhanced ART/JIT Mode (Experimental)", isOn: $container.preferences.preferEnhancedArtRuntime)
+                Text("Active: \(container.activeMangaRuntime.runtimeMode.displayName)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
+        .navigationTitle("Settings")
+    }
+}
+
+struct MangaReaderSettingsView: View {
+    @EnvironmentObject private var container: AppContainer
+
+    var body: some View {
+        Form {
+            Picker("Default Reading Mode", selection: $container.preferences.mangaReadingMode) {
+                Text("Vertical Webtoon").tag(MangaReadingMode.verticalWebtoon)
+                Text("Paged LTR").tag(MangaReadingMode.pagedLTR)
+                Text("Paged RTL").tag(MangaReadingMode.pagedRTL)
+            }
+        }
+        .navigationTitle("Manga reader")
+    }
+}
+
+struct NovelReaderSettingsView: View {
+    @EnvironmentObject private var container: AppContainer
+
+    var body: some View {
+        Form {
+            Picker("Theme", selection: $container.preferences.novelReaderTheme) {
+                ForEach(NovelReaderTheme.allCases, id: \.self) { theme in
+                    Text(theme.rawValue.capitalized).tag(theme)
+                }
+            }
+            Slider(value: $container.preferences.novelFontSize, in: 13...28, step: 1) {
+                Text("Font Size: \(Int(container.preferences.novelFontSize))")
+            }
+            Slider(value: $container.preferences.novelLineSpacing, in: 2...16, step: 1) {
+                Text("Line Spacing: \(Int(container.preferences.novelLineSpacing))")
+            }
+            Slider(value: $container.preferences.novelHorizontalMargin, in: 10...40, step: 2) {
+                Text("Margins: \(Int(container.preferences.novelHorizontalMargin))")
+            }
+        }
+        .navigationTitle("Novel Reader")
     }
 }
 #endif
