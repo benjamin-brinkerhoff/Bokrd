@@ -96,13 +96,14 @@ public enum SourceID {
             offset += 64
         }
 
-        return [a0, b0, c0, d0].flatMap { word in
-            [
-                UInt8(word & 0xff),
-                UInt8((word >> 8) & 0xff),
-                UInt8((word >> 16) & 0xff),
-                UInt8((word >> 24) & 0xff)
-            ]
+        var out: [UInt8] = []
+        out.reserveCapacity(16)
+        for word in [a0, b0, c0, d0] {
+            out.append(UInt8(word & 0xff))
+            out.append(UInt8((word >> 8) & 0xff))
+            out.append(UInt8((word >> 16) & 0xff))
+            out.append(UInt8((word >> 24) & 0xff))
         }
+        return out
     }
 }
