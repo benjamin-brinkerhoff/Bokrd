@@ -11,15 +11,15 @@ struct CategoryRecord: Codable, FetchableRecord, PersistableRecord {
     var sortOrder: Int
     var defaultMediaType: String?
 
-    init(from domain: Category) {
+    init(from domain: BokrdDomain.Category) {
         self.id = domain.id
         self.name = domain.name
         self.sortOrder = domain.sortOrder
         self.defaultMediaType = domain.defaultMediaType?.rawValue
     }
 
-    func toDomain() -> Category {
-        Category(
+    func toDomain() -> BokrdDomain.Category {
+        BokrdDomain.Category(
             id: id,
             name: name,
             sortOrder: sortOrder,
@@ -328,13 +328,13 @@ public final class LibraryRepository: Sendable {
         }
     }
 
-    public func upsertCategory(_ category: Category) throws {
+    public func upsertCategory(_ category: BokrdDomain.Category) throws {
         try db.dbQueue.write { conn in
             try CategoryRecord(from: category).save(conn)
         }
     }
 
-    public func fetchCategories() throws -> [Category] {
+    public func fetchCategories() throws -> [BokrdDomain.Category] {
         try db.dbQueue.read { conn in
             try CategoryRecord.order(Column("sortOrder").asc).fetchAll(conn).map { $0.toDomain() }
         }

@@ -83,7 +83,7 @@ final class DataLayerTests: XCTestCase {
         let sourceDB = try DatabaseManager.inMemory()
         let sourceLib = LibraryRepository(db: sourceDB)
         let sourceExt = ExtensionRepository(db: sourceDB)
-        try sourceLib.upsertCategory(Category(id: "cat1", name: "Favorites", sortOrder: 0))
+        try sourceLib.upsertCategory(BokrdDomain.Category(id: "cat1", name: "Favorites", sortOrder: 0))
         try sourceLib.upsertMediaItem(MediaItem(id: "m3", sourceId: 1, mediaType: .novel, url: "/n/1", title: "Novel 1", favorite: true, categoryId: "cat1"))
         try sourceExt.upsertRepo(ExtensionRepo(id: "repo1", name: "My Repo", indexUrl: "https://example.com/plugins.min.json", kind: .novelJs))
 

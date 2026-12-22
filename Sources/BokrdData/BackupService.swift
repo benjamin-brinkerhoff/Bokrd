@@ -4,7 +4,7 @@ import BokrdDomain
 public struct BokrdBackupPayload: Codable, Sendable {
     public var schemaVersion: Int
     public var exportedAt: Date
-    public var categories: [Category]
+    public var categories: [BokrdDomain.Category]
     public var mediaItems: [MediaItem]
     public var chapters: [Chapter]
     public var history: [HistoryEntry]
@@ -13,7 +13,7 @@ public struct BokrdBackupPayload: Codable, Sendable {
     public init(
         schemaVersion: Int = 1,
         exportedAt: Date = Date(),
-        categories: [Category],
+        categories: [BokrdDomain.Category],
         mediaItems: [MediaItem],
         chapters: [Chapter],
         history: [HistoryEntry],

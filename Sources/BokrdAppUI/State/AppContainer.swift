@@ -31,7 +31,7 @@ public final class AppContainer: ObservableObject {
     @Published public var libraryItems: [MediaItem] = []
     @Published public var recentlyRead: [MediaItem] = []
     @Published public var recentUpdates: [Chapter] = []
-    @Published public var categories: [Category] = []
+    @Published public var categories: [BokrdDomain.Category] = []
     @Published public var repos: [ExtensionRepo] = []
     @Published public var installedExtensions: [InstalledExtension] = []
     @Published public var loadedMangaSources: [LoadedMangaSource] = []
