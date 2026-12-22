@@ -28,6 +28,9 @@ public final class AppContainer: ObservableObject {
     @Published public var preferences: AuroraPreferences {
         didSet { savePreferences() }
     }
+    @Published public var readerDisplayName: String = "Reader" {
+        didSet { UserDefaults.standard.set(readerDisplayName, forKey: "bokrd.reader.displayName") }
+    }
     @Published public var libraryItems: [MediaItem] = []
     @Published public var recentlyRead: [MediaItem] = []
     @Published public var recentUpdates: [Chapter] = []
@@ -40,8 +43,16 @@ public final class AppContainer: ObservableObject {
     @Published public var availableNovelEntries: [NovelRepoEntry] = []
     @Published public var history: [HistoryEntry] = []
     @Published public var downloads: [DownloadTask] = []
+    @Published public var downloadsPaused: Bool = false
+    @Published public var downloadedOnly: Bool = false
+    @Published public var treasuryItems: [TreasuryItem] = [] {
+        didSet { saveTreasury() }
+    }
 
     @Published public var activeErrorMessage: String?
+    @Published public var activeStatusMessage: String?
+    @Published public var isSyncingRepo: Bool = false
+    @Published public var installingPackage: String?
     @Published public var cloudflareChallenge: CloudflareChallengeRequest?
     @Published public var pendingTrustExtension: InstalledExtension?
 
@@ -74,6 +85,16 @@ public final class AppContainer: ObservableObject {
             self.preferences = AuroraPreferences()
         }
 
+        if let savedName = UserDefaults.standard.string(forKey: "bokrd.reader.displayName"), !savedName.isEmpty {
+            self.readerDisplayName = savedName
+        }
+
+        if let tData = UserDefaults.standard.data(forKey: "bokrd.treasury.items"),
+           let decodedTreasury = try? JSONDecoder().decode([TreasuryItem].self, from: tData)
+        {
+            self.treasuryItems = decodedTreasury
+        }
+
         reloadAll()
     }
 
@@ -87,6 +108,8 @@ public final class AppContainer: ObservableObject {
         history = (try? libraryRepository.fetchHistory()) ?? []
     }
 
+    // MARK: - Repos & Extensions
+
     public func addRepo(name: String, indexUrl: String, kind: RepoKind) {
         let trimmed = indexUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, URL(string: trimmed) != nil else {
@@ -97,6 +120,16 @@ public final class AppContainer: ObservableObject {
         do {
             try extensionRepository.upsertRepo(repo)
             reloadAll()
+            Task { await syncRepo(repo) }
+        } catch {
+            activeErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func deleteRepo(_ repo: ExtensionRepo) {
+        do {
+            try extensionRepository.deleteRepo(id: repo.id)
+            reloadAll()
         } catch {
             activeErrorMessage = error.localizedDescription
         }
@@ -104,16 +137,41 @@ public final class AppContainer: ObservableObject {
 
     public func syncRepo(_ repo: ExtensionRepo) async {
         guard let url = URL(string: repo.indexUrl) else { return }
+        isSyncingRepo = true
+        defer { isSyncingRepo = false }
+
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
+            var (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                throw ExtensionError.networkError(http.statusCode, "Failed to fetch repository index")
+            }
+
+            // Follow extensionListUrl if the store index delegates to a separate list file
+            if let store = ProtoStoreDecoder.decode(data),
+               store.extensions.isEmpty,
+               let listUrlStr = store.extensionListUrl,
+               let listURL = URL(string: listUrlStr)
+            {
+                let (listData, _) = try await URLSession.shared.data(from: listURL)
+                data = listData
+            }
+
+            let effectiveBase = (response.url ?? url)
             switch repo.kind {
             case .mangaApk:
-                let entries = try MangaRepoDecoder.decode(data: data, repoBaseURL: url)
-                availableMangaEntries = entries
+                let entries = try MangaRepoDecoder.decode(data: data, repoBaseURL: effectiveBase)
+                var merged = Dictionary(uniqueKeysWithValues: availableMangaEntries.map { ($0.pkg, $0) })
+                for e in entries { merged[e.pkg] = e }
+                availableMangaEntries = merged.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+                activeStatusMessage = "Synced \(entries.count) manga extensions from \(repo.name)."
             case .novelJs:
-                let entries = try NovelRepoDecoder.decode(data: data, repoBaseURL: url)
-                availableNovelEntries = entries
+                let entries = try NovelRepoDecoder.decode(data: data, repoBaseURL: effectiveBase)
+                var merged = Dictionary(uniqueKeysWithValues: availableNovelEntries.map { ($0.id, $0) })
+                for e in entries { merged[e.id] = e }
+                availableNovelEntries = merged.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+                activeStatusMessage = "Synced \(entries.count) novel extensions from \(repo.name)."
             }
+
             var updated = repo
             updated.lastSyncedAt = Date()
             try extensionRepository.upsertRepo(updated)
@@ -122,6 +180,156 @@ public final class AppContainer: ObservableObject {
             handleError(error)
         }
     }
+
+    public func installMangaExtension(_ entry: MangaRepoEntry) async {
+        guard let url = entry.apkDownloadUrl else {
+            activeErrorMessage = "No download URL available for \(entry.name)."
+            return
+        }
+        installingPackage = entry.pkg
+        defer { installingPackage = nil }
+
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                throw ExtensionError.networkError(http.statusCode, "Download failed for \(entry.name)")
+            }
+
+            let localURL = extensionsDirectory().appendingPathComponent("\(entry.pkg).apk")
+            try data.write(to: localURL, options: .atomic)
+
+            let ext = InstalledExtension(
+                repoId: repos.first(where: { $0.kind == .mangaApk })?.id ?? "manual",
+                kind: .mangaApk,
+                packageName: entry.pkg,
+                name: entry.name,
+                lang: entry.lang,
+                versionName: entry.version,
+                versionCode: entry.code,
+                nsfw: entry.isNsfw,
+                localPath: localURL.path,
+                enabled: true,
+                trusted: false
+            )
+            let saved = try extensionRepository.upsertExtension(ext)
+
+            // Register source descriptors from the repo index so Browse stays usable
+            for src in entry.sources {
+                let srcId = Int64(src.id) ?? SourceID.manga(name: src.name, lang: src.lang, versionId: 1)
+                let loaded = LoadedMangaSource(
+                    id: srcId,
+                    name: src.name,
+                    lang: src.lang,
+                    baseUrl: src.baseUrl,
+                    supportsLatest: true,
+                    isNsfw: entry.isNsfw,
+                    className: entry.pkg
+                )
+                if !loadedMangaSources.contains(where: { $0.id == loaded.id }) {
+                    loadedMangaSources.append(loaded)
+                }
+            }
+
+            pendingTrustExtension = saved
+            reloadAll()
+        } catch {
+            handleError(error)
+        }
+    }
+
+    public func installNovelPlugin(_ entry: NovelRepoEntry) async {
+        guard let url = entry.resolvedPluginUrl else {
+            activeErrorMessage = "No download URL available for \(entry.name)."
+            return
+        }
+        installingPackage = entry.id
+        defer { installingPackage = nil }
+
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                throw ExtensionError.networkError(http.statusCode, "Download failed for \(entry.name)")
+            }
+
+            let extName = url.pathExtension.isEmpty ? "js" : url.pathExtension
+            let localURL = extensionsDirectory().appendingPathComponent("\(entry.id).\(extName)")
+            try data.write(to: localURL, options: .atomic)
+
+            let ext = InstalledExtension(
+                repoId: repos.first(where: { $0.kind == .novelJs })?.id ?? "manual",
+                kind: .novelJs,
+                packageName: entry.id,
+                name: entry.name,
+                lang: entry.lang,
+                versionName: entry.version,
+                versionCode: 1,
+                nsfw: false,
+                localPath: localURL.path,
+                enabled: true,
+                trusted: extName.lowercased() == "js"
+            )
+            let saved = try extensionRepository.upsertExtension(ext)
+
+            let sourceId = SourceID.novel(pluginId: entry.id, lang: entry.lang)
+            let loaded = LoadedNovelSource(
+                id: sourceId,
+                pluginId: entry.id,
+                name: entry.name,
+                lang: entry.lang,
+                siteUrl: entry.site,
+                iconUrl: entry.iconUrl,
+                version: entry.version
+            )
+            if extName.lowercased() == "js" {
+                _ = try? await novelRuntime.loadPlugin(from: localURL, metadata: loaded)
+            }
+            if !loadedNovelSources.contains(where: { $0.id == loaded.id }) {
+                loadedNovelSources.append(loaded)
+            }
+            if !saved.trusted {
+                pendingTrustExtension = saved
+            } else {
+                activeStatusMessage = "Installed \(entry.name)."
+            }
+            reloadAll()
+        } catch {
+            handleError(error)
+        }
+    }
+
+    public func uninstallExtension(_ ext: InstalledExtension) {
+        try? FileManager.default.removeItem(atPath: ext.localPath)
+        try? extensionRepository.deleteExtension(packageName: ext.packageName)
+        loadedMangaSources.removeAll { $0.className == ext.packageName }
+        loadedNovelSources.removeAll { $0.pluginId == ext.packageName }
+        reloadAll()
+    }
+
+    public func trustExtension(_ ext: InstalledExtension) {
+        do {
+            try extensionRepository.setExtensionTrusted(packageName: ext.packageName, trusted: true)
+            pendingTrustExtension = nil
+            reloadAll()
+            if ext.kind == .mangaApk {
+                let apkURL = URL(fileURLWithPath: ext.localPath)
+                Task {
+                    do {
+                        let sources = try await activeMangaRuntime.loadExtension(from: apkURL)
+                        for src in sources where !loadedMangaSources.contains(where: { $0.id == src.id }) {
+                            loadedMangaSources.append(src)
+                        }
+                        activeStatusMessage = "Trusted and loaded \(ext.name)."
+                    } catch {
+                        activeErrorMessage = "Trusted \(ext.name), but runtime reported: \(error.localizedDescription)"
+                    }
+                }
+            }
+        } catch {
+            activeErrorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Library, Treasury, Stats & Achievements
 
     public func toggleFavorite(item: MediaItem) {
         do {
@@ -134,15 +342,148 @@ public final class AppContainer: ObservableObject {
         }
     }
 
-    public func trustExtension(_ ext: InstalledExtension) {
+    public func recordReadingSession(item: MediaItem, chapter: Chapter, durationSeconds: Int = 60, progress: Int = 0, completed: Bool = false) {
         do {
-            try extensionRepository.setExtensionTrusted(packageName: ext.packageName, trusted: true)
-            pendingTrustExtension = nil
+            try libraryRepository.updateChapterProgress(chapterId: chapter.id, lastPageRead: progress, read: completed || chapter.read)
+            try libraryRepository.recordHistory(HistoryEntry(chapterId: chapter.id, mediaItemId: item.id, readAt: Date(), durationSeconds: durationSeconds))
             reloadAll()
         } catch {
             activeErrorMessage = error.localizedDescription
         }
     }
+
+    public func addTreasuryNote(kind: TreasuryItemKind, title: String, body: String, sourceTitle: String? = nil) {
+        let item = TreasuryItem(kind: kind, title: title, body: body, sourceTitle: sourceTitle)
+        treasuryItems.insert(item, at: 0)
+    }
+
+    public func deleteTreasuryItem(_ item: TreasuryItem) {
+        treasuryItems.removeAll { $0.id == item.id }
+    }
+
+    public var readingStats: ReadingStatsSnapshot {
+        let mangaCount = libraryItems.filter { $0.mediaType == .manga }.count
+        let novelCount = libraryItems.filter { $0.mediaType == .novel }.count
+        let chaptersRead = history.count
+        let totalMinutes = max(0, history.reduce(0) { $0 + $1.durationSeconds } / 60)
+
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        var dayCounts: [Date: Int] = [:]
+        for entry in history {
+            let day = calendar.startOfDay(for: entry.readAt)
+            dayCounts[day, default: 0] += 1
+        }
+
+        // Streak calculation
+        var streak = 0
+        var cursor = today
+        while (dayCounts[cursor] ?? 0) > 0 {
+            streak += 1
+            guard let prev = calendar.date(byAdding: .day, value: -1, to: cursor) else { break }
+            cursor = prev
+        }
+        if streak == 0 && !history.isEmpty { streak = 1 }
+
+        // 12-week heatmap (84 days oldest -> newest)
+        var heatmap: [Int] = []
+        for offset in stride(from: 83, through: 0, by: -1) {
+            if let day = calendar.date(byAdding: .day, value: -offset, to: today) {
+                heatmap.append(min(4, dayCounts[day] ?? 0))
+            } else {
+                heatmap.append(0)
+            }
+        }
+
+        let totalXP = (libraryItems.count * 20) + (chaptersRead * 15) + (repos.count * 30) + (installedExtensions.count * 25) + (treasuryItems.count * 10)
+        return ReadingStatsSnapshot(
+            totalLibraryCount: libraryItems.count,
+            mangaCount: mangaCount,
+            novelCount: novelCount,
+            chaptersRead: chaptersRead,
+            totalReadingMinutes: totalMinutes,
+            currentStreakDays: streak,
+            activeDaysLast84: heatmap,
+            totalXP: totalXP
+        )
+    }
+
+    public var achievements: [Achievement] {
+        let stats = readingStats
+        return [
+            Achievement(id: "first_repo", title: "Repository Explorer", subtitle: "Connect your first extension repository", category: .explorer, iconName: "link.badge.plus", xpReward: 50, currentValue: repos.count, targetValue: 1),
+            Achievement(id: "ext_collector", title: "Source Collector", subtitle: "Install 3 extensions or plugins", category: .collector, iconName: "puzzlepiece.extension.fill", xpReward: 100, currentValue: installedExtensions.count, targetValue: 3),
+            Achievement(id: "first_title", title: "Shelf Starter", subtitle: "Add your first title to the library", category: .library, iconName: "books.vertical.fill", xpReward: 50, currentValue: stats.totalLibraryCount, targetValue: 1),
+            Achievement(id: "library_10", title: "Growing Collection", subtitle: "Save 10 titles across manga and novels", category: .library, iconName: "square.stack.3d.up.fill", xpReward: 150, currentValue: stats.totalLibraryCount, targetValue: 10),
+            Achievement(id: "dual_reader", title: "Dual Medium", subtitle: "Collect both Manga and Novels", category: .reading, iconName: "sparkles", xpReward: 120, currentValue: (stats.mangaCount > 0 ? 1 : 0) + (stats.novelCount > 0 ? 1 : 0), targetValue: 2),
+            Achievement(id: "chapters_10", title: "Page Turner", subtitle: "Read 10 chapters", category: .reading, iconName: "book.pages.fill", xpReward: 100, currentValue: stats.chaptersRead, targetValue: 10),
+            Achievement(id: "chapters_50", title: "Dedicated Reader", subtitle: "Read 50 chapters", category: .reading, iconName: "flame.fill", xpReward: 250, currentValue: stats.chaptersRead, targetValue: 50),
+            Achievement(id: "streak_7", title: "Seven-Day Spark", subtitle: "Maintain a 7-day reading streak", category: .streak, iconName: "calendar.badge.clock", xpReward: 200, currentValue: stats.currentStreakDays, targetValue: 7),
+            Achievement(id: "treasury_keeper", title: "Treasury Keeper", subtitle: "Save 3 quotes or bookmarks in your Treasury", category: .collector, iconName: "archivebox.fill", xpReward: 75, currentValue: treasuryItems.count, targetValue: 3)
+        ]
+    }
+
+    // MARK: - Backup & Storage
+
+    public func exportBackupJSON() -> String? {
+        do {
+            let data = try backupService.exportJSON()
+            return String(data: data, encoding: .utf8)
+        } catch {
+            activeErrorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    public func importBackupJSON(_ text: String) {
+        guard let data = text.data(using: .utf8) else {
+            activeErrorMessage = "Backup text is not valid UTF-8 JSON."
+            return
+        }
+        do {
+            try backupService.importJSON(data)
+            reloadAll()
+            activeStatusMessage = "Backup restored successfully."
+        } catch {
+            activeErrorMessage = "Failed to restore backup: \(error.localizedDescription)"
+        }
+    }
+
+    public func extensionStorageBytes() -> Int64 {
+        let fm = FileManager.default
+        let dir = extensionsDirectory()
+        guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        return files.reduce(0) { sum, file in
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return sum + Int64(size)
+        }
+    }
+
+    public func clearImageCache() {
+        URLCache.shared.removeAllCachedResponses()
+        activeStatusMessage = "Cleared cached network responses and images."
+    }
+
+    // MARK: - Downloads
+
+    public func queueDownload(item: MediaItem, chapter: Chapter) {
+        if downloads.contains(where: { $0.chapterId == chapter.id }) { return }
+        downloads.append(DownloadTask(
+            mediaItemId: item.id,
+            chapterId: chapter.id,
+            chapterName: chapter.name,
+            mediaTitle: item.title,
+            state: downloadsPaused ? .queued : .queued,
+            progress: 0
+        ))
+        activeStatusMessage = "Queued \(chapter.name) for download."
+    }
+
+    public func clearDownloads() {
+        downloads.removeAll()
+    }
+
+    // MARK: - Errors & Helpers
 
     public func handleError(_ error: Error) {
         if case let ExtensionError.cloudflareRequired(url, sourceId) = error {
@@ -152,9 +493,23 @@ public final class AppContainer: ObservableObject {
         }
     }
 
+    private func extensionsDirectory() -> URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let dir = support.appendingPathComponent("Bokrd/Extensions", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
     private func savePreferences() {
         if let data = try? JSONEncoder().encode(preferences) {
             UserDefaults.standard.set(data, forKey: "bokrd.aurora.preferences")
+        }
+    }
+
+    private func saveTreasury() {
+        if let data = try? JSONEncoder().encode(treasuryItems) {
+            UserDefaults.standard.set(data, forKey: "bokrd.treasury.items")
         }
     }
 }
