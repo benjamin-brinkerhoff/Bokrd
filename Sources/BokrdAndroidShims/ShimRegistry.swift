@@ -528,6 +528,14 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 let iter = DexListIterator(items: [])
                 return .object(DexNativeObject(className: "Ljava/util/Iterator;", payload: iter))
             }
+            if methodName == "getNetwork" {
+                if let existing = inst.fields["network"], existing.asObject != nil {
+                    return existing
+                }
+                let helper = DexClassInstance(className: "Leu/kanade/tachiyomi/network/NetworkHelper;")
+                inst.fields["network"] = .object(helper)
+                return .object(helper)
+            }
             if methodName == "getClient" {
                 if let existing = inst.fields["client"] {
                     return existing

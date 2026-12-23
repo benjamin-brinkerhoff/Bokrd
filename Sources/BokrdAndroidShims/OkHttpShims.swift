@@ -335,6 +335,11 @@ public enum OkHttpBridge {
                     client.interceptors.append(obj)
                 }
                 return .object(native)
+            case "interceptors":
+                let list: [DexValue] = client.interceptors.map { .object($0) }
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: list))
+            case "networkInterceptors":
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
             case "newBuilder":
                 let copy = OkHttpClientState()
                 copy.interceptors = client.interceptors
