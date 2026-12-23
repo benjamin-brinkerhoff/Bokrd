@@ -168,6 +168,14 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             df.locale = Locale(identifier: "en_US_POSIX")
             return .object(DexNativeObject(className: "Ljava/time/format/DateTimeFormatter;", payload: df))
 
+        case ("Leu/kanade/tachiyomi/source/model/UpdateStrategy;", "values"):
+            let always = DexNativeObject(className: "Leu/kanade/tachiyomi/source/model/UpdateStrategy;", payload: Int32(0))
+            let once = DexNativeObject(className: "Leu/kanade/tachiyomi/source/model/UpdateStrategy;", payload: Int32(1))
+            return .object(DexArrayObject(
+                className: "[Leu/kanade/tachiyomi/source/model/UpdateStrategy;",
+                elements: [.object(always), .object(once)]
+            ))
+
         case ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNullParameter"),
              ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNullExpressionValue"),
              ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNull"):

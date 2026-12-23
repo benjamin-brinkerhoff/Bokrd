@@ -8,6 +8,7 @@ public final class KotlinxSerialDescriptor: @unchecked Sendable {
     public let expectedCount: Int
     public var elementNames: [String] = []
     public var elementOptional: [Bool] = []
+    public var elementAliases: [[String]] = []
 
     public init(serialName: String, expectedCount: Int) {
         self.serialName = serialName
@@ -17,10 +18,22 @@ public final class KotlinxSerialDescriptor: @unchecked Sendable {
     public func addElement(name: String, isOptional: Bool) {
         elementNames.append(name)
         elementOptional.append(isOptional)
+        elementAliases.append([])
+    }
+
+    public func addAliases(_ aliases: [String]) {
+        guard !elementAliases.isEmpty, !aliases.isEmpty else { return }
+        elementAliases[elementAliases.count - 1].append(contentsOf: aliases)
+    }
+
+    public func candidateNames(at index: Int) -> [String] {
+        guard index >= 0, index < elementNames.count else { return [] }
+        return [elementNames[index]] + elementAliases[index]
     }
 
     public func index(for name: String) -> Int? {
-        elementNames.firstIndex(of: name)
+        if let direct = elementNames.firstIndex(of: name) { return direct }
+        return elementAliases.firstIndex { $0.contains(name) }
     }
 }
 
@@ -41,8 +54,11 @@ public final class KotlinxJsonDecoder: @unchecked Sendable {
         guard !initializedIndices else { return }
         initializedIndices = true
         if let dict = value as? [String: Any] {
-            for (idx, name) in descriptor.elementNames.enumerated() {
-                if dict[name] != nil && !(dict[name] is NSNull) {
+            for idx in 0..<descriptor.elementNames.count {
+                if descriptor.candidateNames(at: idx).contains(where: { name in
+                    guard let val = dict[name] else { return false }
+                    return !(val is NSNull)
+                }) {
                     matchedIndices.append(idx)
                 }
             }
@@ -61,10 +77,12 @@ public final class KotlinxJsonDecoder: @unchecked Sendable {
 
     public func rawValue(descriptor: KotlinxSerialDescriptor, index: Int) -> Any? {
         if let dict = value as? [String: Any] {
-            guard index >= 0, index < descriptor.elementNames.count else { return nil }
-            let name = descriptor.elementNames[index]
-            let raw = dict[name]
-            return raw is NSNull ? nil : raw
+            for name in descriptor.candidateNames(at: index) {
+                if let raw = dict[name], !(raw is NSNull) {
+                    return raw
+                }
+            }
+            return nil
         }
         if let arr = value as? [Any] {
             guard index >= 0, index < arr.count else { return nil }
@@ -182,6 +200,21 @@ public enum KotlinxSerializationBridge {
                 let name = args.first?.asString ?? ""
                 let isOpt = args.count > 1 ? args[1].asBool : false
                 desc.addElement(name: name, isOptional: isOpt)
+                return .void
+            case "pushAnnotation":
+                if let ann = args.first?.asObject as? DexClassInstance {
+                    var aliases: [String] = []
+                    for val in ann.fields.values {
+                        if let s = val.asString, !s.isEmpty {
+                            aliases.append(s)
+                        } else if let arr = val.asObject as? DexArrayObject {
+                            aliases.append(contentsOf: arr.elements.compactMap { $0.asString })
+                        } else if let strs = (val.asObject as? DexNativeObject)?.payload as? [String] {
+                            aliases.append(contentsOf: strs)
+                        }
+                    }
+                    desc.addAliases(aliases)
+                }
                 return .void
             case "getElementName":
                 let idx = Int(args.first?.asInt ?? 0)
