@@ -228,8 +228,15 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
                   let chaps = (inst.fields["chapters"]?.asObject as? DexNativeObject)?.payload as? [DexValue]
         {
             rawList = chaps
+        } else if let inst = parsed.asObject as? DexClassInstance,
+                  let anyList = inst.fields.values.compactMap({ ($0.asObject as? DexNativeObject)?.payload as? [DexValue] }).first(where: { !$0.isEmpty })
+        {
+            rawList = anyList
         } else {
-            return []
+            let cls = parsed.asObject?.className ?? "nil"
+            let fieldKeys = (parsed.asObject as? DexClassInstance).map { $0.fields.keys.sorted().joined(separator: ",") } ?? "none"
+            let trace = entry.vm.formattedTrace()
+            throw ExtensionError.parseError("Chapters returned \(cls) (fields: \(fieldKeys)) instead of chapter list. Trace: \(trace)")
         }
 
         return rawList.compactMap { val -> Chapter? in
