@@ -115,6 +115,11 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             if args.count >= 1 { inst.fields["mangas"] = args[0] }
             if args.count >= 2 { inst.fields["hasNextPage"] = args[1] }
             return inst
+        case "Leu/kanade/tachiyomi/source/model/SMangaUpdate;":
+            let inst = DexClassInstance(className: className)
+            if args.count >= 1 { inst.fields["manga"] = args[0] }
+            if args.count >= 2 { inst.fields["chapters"] = args[1] }
+            return inst
         case "Lkotlinx/serialization/internal/PluginGeneratedSerialDescriptor;":
             let name = args.first?.asString ?? ""
             let count = args.count > 2 ? Int(args[2].asInt) : 0
@@ -213,6 +218,33 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 descriptor: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
                 args: [.object(scope), cont]
             )
+
+        case ("Lkotlinx/coroutines/BuildersKt;", "async"),
+             ("Lkotlinx/coroutines/BuildersKt;", "async$default"):
+            let scope = args.first ?? .object(DexClassInstance(className: "Lkotlinx/coroutines/CoroutineScope;"))
+            guard args.count >= 4, let block = args[3].asObject else {
+                return .object(DexNativeObject(className: "Lkotlinx/coroutines/Deferred;", payload: DexDeferredValue(value: .object(nil))))
+            }
+            let cont = DexClassInstance(className: "Lkotlin/coroutines/Continuation;")
+            cont.fields["result"] = .object(nil)
+            let result = try interpreter.invoke(
+                target: block,
+                className: block.className,
+                methodName: "invoke",
+                descriptor: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+                args: [scope, .object(cont)]
+            )
+            let resolved: DexValue
+            if let desc = (result.asObject as? DexNativeObject)?.payload as? String,
+               desc == "COROUTINE_SUSPENDED",
+               let resumed = cont.fields["result"],
+               resumed.asObject != nil
+            {
+                resolved = resumed
+            } else {
+                resolved = result
+            }
+            return .object(DexNativeObject(className: "Lkotlinx/coroutines/Deferred;", payload: DexDeferredValue(value: resolved)))
 
         case ("Lkotlin/coroutines/jvm/internal/Boxing;", "boxBoolean"):
             return .object(DexNativeObject(className: "Ljava/lang/Boolean;", payload: NSNumber(value: args.first?.asBool ?? false)))
@@ -453,6 +485,16 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
 
         if target.className == "Leu/kanade/tachiyomi/source/model/SChapter$Companion;", methodName == "create" {
             return .object(DexClassInstance(className: "Leu/kanade/tachiyomi/source/model/SChapterImpl;"))
+        }
+
+        // kotlinx.coroutines.Deferred backed by DexDeferredValue
+        if let native = target as? DexNativeObject, let deferred = native.payload as? DexDeferredValue {
+            if methodName == "await" {
+                return deferred.value
+            }
+            if methodName == "isCompleted" || methodName == "isActive" {
+                return .bool(true)
+            }
         }
 
         // kotlin.Lazy backed by DexLazyValue
@@ -802,5 +844,13 @@ final class DexLazyValue: @unchecked Sendable {
 
     init(factory: DexObject) {
         self.factory = factory
+    }
+}
+
+final class DexDeferredValue: @unchecked Sendable {
+    let value: DexValue
+
+    init(value: DexValue) {
+        self.value = value
     }
 }
