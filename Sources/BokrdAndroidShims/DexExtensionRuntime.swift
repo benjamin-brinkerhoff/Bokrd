@@ -243,13 +243,22 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
         entry.vm.resetBudget()
         entry.shims.currentSourceId = sourceId
 
-        let reqVal = try entry.vm.invoke(
-            target: entry.instance,
-            className: entry.meta.className,
-            methodName: requestMethod,
-            descriptor: requestDesc,
-            args: args
-        )
+        let reqVal: DexValue
+        do {
+            reqVal = try entry.vm.invoke(
+                target: entry.instance,
+                className: entry.meta.className,
+                methodName: requestMethod,
+                descriptor: requestDesc,
+                args: args
+            )
+        } catch ExtensionError.missingNativeClass(let missing) {
+            let declared = (entry.vm.classDef(for: entry.meta.className).map {
+                ($0.directMethods + $0.virtualMethods).map(\.method.name)
+            } ?? []).filter { !$0.hasPrefix("<") }
+            let preview = Array(Set(declared)).sorted().prefix(12).joined(separator: ", ")
+            throw ExtensionError.missingNativeClass("\(missing) [source uses different API; declared: \(preview)]")
+        }
         guard let req = (reqVal.asObject as? DexNativeObject)?.payload as? HttpRequestData else {
             throw ExtensionError.parseError("Source did not return a valid OkHttp Request for \(requestMethod)")
         }

@@ -203,7 +203,7 @@ public struct SourceCatalogView: View {
         defer { isLoading = false }
 
         do {
-            try await container.ensureSourceLoaded(sourceId: sourceId, mediaType: mediaType)
+            let resolvedId = try await container.ensureSourceLoaded(sourceId: sourceId, mediaType: mediaType)
             let isNovelApk: Bool = {
                 guard mediaType == .novel,
                       let src = container.loadedNovelSources.first(where: { $0.id == sourceId }),
@@ -216,18 +216,18 @@ public struct SourceCatalogView: View {
             if mediaType == .manga || isNovelApk {
                 switch mode {
                 case 0:
-                    result = try await container.activeMangaRuntime.popular(sourceId: sourceId, page: page)
+                    result = try await container.activeMangaRuntime.popular(sourceId: resolvedId, page: page)
                 case 1:
-                    result = try await container.activeMangaRuntime.latest(sourceId: sourceId, page: page)
+                    result = try await container.activeMangaRuntime.latest(sourceId: resolvedId, page: page)
                 default:
-                    result = try await container.activeMangaRuntime.search(sourceId: sourceId, query: query, page: page, filters: [])
+                    result = try await container.activeMangaRuntime.search(sourceId: resolvedId, query: query, page: page, filters: [])
                 }
             } else {
                 switch mode {
                 case 2:
-                    result = try await container.novelRuntime.search(sourceId: sourceId, query: query, page: page)
+                    result = try await container.novelRuntime.search(sourceId: resolvedId, query: query, page: page)
                 default:
-                    result = try await container.novelRuntime.popular(sourceId: sourceId, page: page)
+                    result = try await container.novelRuntime.popular(sourceId: resolvedId, page: page)
                 }
             }
 

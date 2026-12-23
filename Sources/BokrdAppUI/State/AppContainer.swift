@@ -329,30 +329,41 @@ public final class AppContainer: ObservableObject {
         logDiagnostic(message)
     }
 
-    /// Ensures a persisted source's backing `.js` or `.apk` is loaded into its runtime before querying it.
-    public func ensureSourceLoaded(sourceId: Int64, mediaType: MediaType) async throws {
+    /// Ensures a persisted source's backing `.js` or `.apk` is loaded into its runtime before querying it,
+    /// returning the actual runtime `sourceId` (important when an APK's internal `getId()` differs from the index hash).
+    @discardableResult
+    public func ensureSourceLoaded(sourceId: Int64, mediaType: MediaType) async throws -> Int64 {
         if mediaType == .novel {
             guard let src = loadedNovelSources.first(where: { $0.id == sourceId }),
                   let ext = installedExtensions.first(where: { $0.packageName == src.pluginId })
-            else { return }
+            else { return sourceId }
             let url = URL(fileURLWithPath: ext.localPath)
             guard FileManager.default.fileExists(atPath: url.path) else {
                 throw ExtensionError.malformedPackage("Missing local plugin file for \(ext.name). Please reinstall it.")
             }
             if url.pathExtension.lowercased() == "js" {
                 _ = try await novelRuntime.loadPlugin(from: url, metadata: src)
+                return sourceId
             } else {
-                _ = try await activeMangaRuntime.loadExtension(from: url)
+                let loaded = try await activeMangaRuntime.loadExtension(from: url)
+                if let match = loaded.first(where: { $0.id == sourceId }) ?? loaded.first {
+                    return match.id
+                }
+                return sourceId
             }
         } else {
             guard let src = loadedMangaSources.first(where: { $0.id == sourceId }),
                   let ext = installedExtensions.first(where: { $0.packageName == src.className })
-            else { return }
+            else { return sourceId }
             let url = URL(fileURLWithPath: ext.localPath)
             guard FileManager.default.fileExists(atPath: url.path) else {
                 throw ExtensionError.malformedPackage("Missing local APK file for \(ext.name). Please reinstall it.")
             }
-            _ = try await activeMangaRuntime.loadExtension(from: url)
+            let loaded = try await activeMangaRuntime.loadExtension(from: url)
+            if let match = loaded.first(where: { $0.id == sourceId }) ?? loaded.first {
+                return match.id
+            }
+            return sourceId
         }
     }
 
