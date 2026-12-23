@@ -393,9 +393,11 @@ public final class DexInterpreter: @unchecked Sendable {
                 if let inst = val.asObject as? DexClassInstance, let code = inst.fields["code"]?.asInt {
                     msg += " (HTTP \(code))"
                 }
-                let trace = formattedTrace()
-                if !trace.isEmpty {
-                    msg += " | Trace: \(trace)"
+                if !msg.contains("| Trace:") {
+                    let trace = formattedTrace()
+                    if !trace.isEmpty {
+                        msg += " | Trace: \(trace)"
+                    }
                 }
                 try throwOrHandle(ExtensionError.parseError(msg))
 
@@ -583,6 +585,9 @@ public final class DexInterpreter: @unchecked Sendable {
                 let fieldIdx = Int(try readInsn(pc + 1))
                 if let dex, fieldIdx < dex.fields.count {
                     let ref = dex.fields[fieldIdx]
+                    if !initializedClasses.contains(ref.className) {
+                        try? ensureClassInitialized(ref.className)
+                    }
                     let key = "\(ref.className).\(ref.name)"
                     if let cached = staticFields[key],
                        !(opcode == 0x62 && ref.typeDescriptor == "Lokhttp3/OkHttpClient;" && cached.asObject == nil)

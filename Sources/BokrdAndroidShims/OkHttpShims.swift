@@ -38,6 +38,7 @@ public final class OkHttpUrlBuilder: @unchecked Sendable {
     }
 
     public func addQueryParameter(name: String, value: String?) {
+        guard let value else { return }
         var items = components.queryItems ?? []
         items.append(URLQueryItem(name: name, value: value))
         components.queryItems = items

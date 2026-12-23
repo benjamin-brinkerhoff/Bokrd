@@ -41,6 +41,9 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
         if className == "Lokhttp3/HttpUrl;", fieldName == "Companion" {
             return .object(DexNativeObject(className: "Lokhttp3/HttpUrl$Companion;", payload: "Companion"))
         }
+        if fieldName == "INSTANCE", className.hasPrefix("Lkotlinx/serialization/") {
+            return .object(DexNativeObject(className: className, payload: className))
+        }
         return nil
     }
 
@@ -97,6 +100,25 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             let inst = DexClassInstance(className: className)
             if args.count >= 1 { inst.fields["mangas"] = args[0] }
             if args.count >= 2 { inst.fields["hasNextPage"] = args[1] }
+            return inst
+        case "Lkotlinx/serialization/internal/PluginGeneratedSerialDescriptor;":
+            let name = args.first?.asString ?? ""
+            let count = args.count > 2 ? Int(args[2].asInt) : 0
+            return DexNativeObject(className: className, payload: KotlinxSerialDescriptor(serialName: name, expectedCount: count))
+        case "Lkotlinx/serialization/internal/ArrayListSerializer;":
+            let inst = DexClassInstance(className: className)
+            if let elem = args.first { inst.fields["element"] = elem }
+            return inst
+        case "Lkotlin/Triple;":
+            let inst = DexClassInstance(className: className)
+            if args.count >= 1 { inst.fields["first"] = args[0] }
+            if args.count >= 2 { inst.fields["second"] = args[1] }
+            if args.count >= 3 { inst.fields["third"] = args[2] }
+            return inst
+        case "Leu/kanade/tachiyomi/source/model/Filter$Select;":
+            let inst = DexClassInstance(className: className)
+            inst.fields["state"] = args.count >= 3 ? args[2] : .int(0)
+            if args.count >= 2 { inst.fields["values"] = args[1] }
             return inst
         case "Leu/kanade/tachiyomi/source/model/FilterList;":
             return DexClassInstance(className: className)
@@ -176,7 +198,10 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                let srcObj = args[2].asObject as? DexNativeObject,
                let resp = srcObj.payload as? HttpResponseData
             {
-                throw ExtensionError.parseError("HTTP \(resp.statusCode) (\(resp.body.count) bytes) received — generic kotlinx.serialization Okio decoding is not yet implemented in the DEX interpreter.")
+                if let strategy = args[1].asObject {
+                    return try KotlinxSerializationBridge.decodeFromJSONData(resp.body, strategy: strategy, interpreter: interpreter)
+                }
+                throw ExtensionError.parseError("HTTP \(resp.statusCode) (\(resp.body.count) bytes) received, but KSerializer strategy was nil.")
             }
             return .object(nil)
 
@@ -364,6 +389,11 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             default:
                 break
             }
+        }
+
+        // kotlinx.serialization descriptor / Decoder / CompositeDecoder
+        if let serResult = try KotlinxSerializationBridge.invokeVirtual(target: target, methodName: methodName, args: args, interpreter: interpreter) {
+            return serResult
         }
 
         // JSONObject / JSONArray / Gson
