@@ -41,6 +41,12 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
         if className == "Lokhttp3/HttpUrl;", fieldName == "Companion" {
             return .object(DexNativeObject(className: "Lokhttp3/HttpUrl$Companion;", payload: "Companion"))
         }
+        if className == "Leu/kanade/tachiyomi/source/model/SManga;", fieldName == "Companion" {
+            return .object(DexNativeObject(className: "Leu/kanade/tachiyomi/source/model/SManga$Companion;", payload: "Companion"))
+        }
+        if className == "Leu/kanade/tachiyomi/source/model/SChapter;", fieldName == "Companion" {
+            return .object(DexNativeObject(className: "Leu/kanade/tachiyomi/source/model/SChapter$Companion;", payload: "Companion"))
+        }
         if fieldName == "INSTANCE", className.hasPrefix("Lkotlinx/serialization/") {
             return .object(DexNativeObject(className: className, payload: className))
         }
@@ -164,6 +170,26 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
         case ("Lkotlin/collections/SetsKt;", "emptySet"),
              ("Lkotlin/collections/SetsKt__SetsKt;", "emptySet"):
             return .object(DexNativeObject(className: "Ljava/util/HashSet;", payload: [String]()))
+
+        case ("Lkotlin/LazyKt;", "lazy"),
+             ("Lkotlin/LazyKt__LazyJVMKt;", "lazy"):
+            let factory = args.count == 1 ? args[0].asObject : (args.count >= 2 ? args[1].asObject : nil)
+            if let factory {
+                return .object(DexNativeObject(className: "Lkotlin/Lazy;", payload: DexLazyValue(factory: factory)))
+            }
+            return .object(nil)
+
+        case ("Lkotlin/collections/CollectionsKt;", "listOf"),
+             ("Lkotlin/collections/CollectionsKt__CollectionsJVMKt;", "listOf"),
+             ("Lkotlin/collections/CollectionsKt__CollectionsKt;", "listOf"):
+            if let first = args.first?.asObject as? DexArrayObject {
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: first.elements))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: args))
+
+        case ("Lkotlin/collections/CollectionsKt;", "emptyList"),
+             ("Lkotlin/collections/CollectionsKt__CollectionsKt;", "emptyList"):
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
 
         case ("Lkotlin/collections/CollectionsKt;", "collectionSizeOrDefault"),
              ("Lkotlin/collections/CollectionsKt__IterablesKt;", "collectionSizeOrDefault"):
@@ -311,6 +337,41 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
 
         if methodName == "getClass" {
             return .object(DexNativeObject(className: "Ljava/lang/Class;", payload: target.className))
+        }
+
+        if target.className == "Leu/kanade/tachiyomi/source/model/SManga$Companion;", methodName == "create" {
+            return .object(DexClassInstance(className: "Leu/kanade/tachiyomi/source/model/SMangaImpl;"))
+        }
+
+        if target.className == "Leu/kanade/tachiyomi/source/model/SChapter$Companion;", methodName == "create" {
+            return .object(DexClassInstance(className: "Leu/kanade/tachiyomi/source/model/SChapterImpl;"))
+        }
+
+        // kotlin.Lazy backed by DexLazyValue
+        if let native = target as? DexNativeObject, let lazy = native.payload as? DexLazyValue, methodName == "getValue" {
+            if let cached = lazy.cached {
+                return cached
+            }
+            let computed = try interpreter.invoke(
+                target: lazy.factory,
+                className: lazy.factory.className,
+                methodName: "invoke",
+                descriptor: "()Ljava/lang/Object;",
+                args: []
+            )
+            lazy.cached = computed
+            return computed
+        }
+
+        // java.lang.Number boxing helpers
+        if let native = target as? DexNativeObject, let num = native.payload as? NSNumber {
+            switch methodName {
+            case "intValue": return .int(num.int32Value)
+            case "longValue": return .long(num.int64Value)
+            case "floatValue": return .float(num.floatValue)
+            case "doubleValue": return .double(num.doubleValue)
+            default: break
+            }
         }
 
         // Iterator over [DexValue]
@@ -528,5 +589,14 @@ final class DexListIterator: @unchecked Sendable {
 
     init(items: [DexValue]) {
         self.items = items
+    }
+}
+
+final class DexLazyValue: @unchecked Sendable {
+    let factory: DexObject
+    var cached: DexValue?
+
+    init(factory: DexObject) {
+        self.factory = factory
     }
 }
