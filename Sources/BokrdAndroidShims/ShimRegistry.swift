@@ -132,6 +132,14 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             let inst = DexClassInstance(className: className)
             if let code = args.first { inst.fields["code"] = code }
             return inst
+        case "Ljava/lang/IllegalStateException;",
+             "Ljava/lang/IllegalArgumentException;",
+             "Ljava/lang/RuntimeException;",
+             "Ljava/lang/Exception;",
+             "Ljava/io/IOException;":
+            let inst = DexClassInstance(className: className)
+            if let msg = args.first { inst.fields["message"] = msg }
+            return inst
         default:
             return DexClassInstance(className: className)
         }
@@ -149,6 +157,16 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
              ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNullExpressionValue"),
              ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNull"):
             return .void
+
+        case ("Lkotlin/jvm/internal/Intrinsics;", "areEqual"):
+            guard args.count >= 2 else { return .bool(false) }
+            if let sa = args[0].asString, let sb = args[1].asString {
+                return .bool(sa == sb)
+            }
+            if case .object(let oa) = args[0], case .object(let ob) = args[1] {
+                return .bool(oa === ob)
+            }
+            return .bool(args[0].asInt == args[1].asInt)
 
         case ("Lkotlin/coroutines/intrinsics/IntrinsicsKt;", "getCOROUTINE_SUSPENDED"),
              ("Lkotlin/coroutines/intrinsics/IntrinsicsKt__IntrinsicsKt;", "getCOROUTINE_SUSPENDED"):
@@ -339,6 +357,19 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             return .object(DexNativeObject(className: "Ljava/lang/Class;", payload: target.className))
         }
 
+        if target.className == "Ljava/lang/Class;",
+           let native = target as? DexNativeObject,
+           let fullName = native.payload as? String
+        {
+            if methodName == "getSimpleName" {
+                let simple = fullName.split(separator: "/").last.map { String($0).replacingOccurrences(of: ";", with: "") } ?? fullName
+                return .string(simple.split(separator: "$").last.map(String.init) ?? simple)
+            }
+            if methodName == "getName" {
+                return .string(fullName.trimmingCharacters(in: CharacterSet(charactersIn: "L;")).replacingOccurrences(of: "/", with: "."))
+            }
+        }
+
         if target.className == "Leu/kanade/tachiyomi/source/model/SManga$Companion;", methodName == "create" {
             return .object(DexClassInstance(className: "Leu/kanade/tachiyomi/source/model/SMangaImpl;"))
         }
@@ -424,6 +455,26 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 return .int(Int32(list.count))
             case "isEmpty":
                 return .bool(list.isEmpty)
+            case "contains":
+                guard let targetVal = args.first else { return .bool(false) }
+                let found = list.contains { item in
+                    if let sa = item.asString, let sb = targetVal.asString { return sa == sb }
+                    if case .object(let oa) = item, case .object(let ob) = targetVal { return oa === ob }
+                    return false
+                }
+                return .bool(found)
+            case "remove":
+                guard let targetVal = args.first else { return .bool(false) }
+                if let idx = list.firstIndex(where: { item in
+                    if let sa = item.asString, let sb = targetVal.asString { return sa == sb }
+                    if case .object(let oa) = item, case .object(let ob) = targetVal { return oa === ob }
+                    return false
+                }) {
+                    list.remove(at: idx)
+                    native.payload = list
+                    return .bool(true)
+                }
+                return .bool(false)
             case "iterator":
                 let iter = DexListIterator(items: list)
                 return .object(DexNativeObject(className: "Ljava/util/Iterator;", payload: iter))
@@ -540,7 +591,7 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 if let existing = inst.fields["client"] {
                     return existing
                 }
-                let client = DexNativeObject(className: "Lokhttp3/OkHttpClient;", payload: OkHttpClientState())
+                let client = DexNativeObject(className: "Lokhttp3/OkHttpClient;", payload: OkHttpClientState.defaultNetworkClient())
                 inst.fields["client"] = .object(client)
                 return .object(client)
             }

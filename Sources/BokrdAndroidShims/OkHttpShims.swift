@@ -58,7 +58,17 @@ public final class OkHttpUrlBuilder: @unchecked Sendable {
 public final class OkHttpClientState: @unchecked Sendable {
     public var interceptors: [DexObject] = []
 
-    public init() {}
+    public init(interceptors: [DexObject] = []) {
+        self.interceptors = interceptors
+    }
+
+    public static func defaultNetworkClient() -> OkHttpClientState {
+        OkHttpClientState(interceptors: [
+            DexClassInstance(className: "Leu/kanade/tachiyomi/network/interceptor/UncaughtExceptionInterceptor;"),
+            DexClassInstance(className: "Leu/kanade/tachiyomi/network/interceptor/UserAgentInterceptor;"),
+            DexClassInstance(className: "Leu/kanade/tachiyomi/network/interceptor/CloudflareInterceptor;")
+        ])
+    }
 }
 
 public final class OkHttpCallData: @unchecked Sendable {

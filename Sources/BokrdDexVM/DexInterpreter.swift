@@ -390,8 +390,13 @@ public final class DexInterpreter: @unchecked Sendable {
             case 0x27: // throw
                 let val = try getReg(aa)
                 var msg = val.asString ?? val.asObject?.className ?? "DexException"
-                if let inst = val.asObject as? DexClassInstance, let code = inst.fields["code"]?.asInt {
-                    msg += " (HTTP \(code))"
+                if let inst = val.asObject as? DexClassInstance {
+                    if let code = inst.fields["code"]?.asInt {
+                        msg += " (HTTP \(code))"
+                    }
+                    if let detail = inst.fields["message"]?.asString, !detail.isEmpty {
+                        msg += ": \(detail)"
+                    }
                 }
                 if !msg.contains("| Trace:") {
                     let trace = formattedTrace()
