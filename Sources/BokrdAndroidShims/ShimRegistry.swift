@@ -90,6 +90,10 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             return inst
         case "Leu/kanade/tachiyomi/source/model/FilterList;":
             return DexClassInstance(className: className)
+        case "Leu/kanade/tachiyomi/network/HttpException;":
+            let inst = DexClassInstance(className: className)
+            if let code = args.first { inst.fields["code"] = code }
+            return inst
         default:
             return DexClassInstance(className: className)
         }

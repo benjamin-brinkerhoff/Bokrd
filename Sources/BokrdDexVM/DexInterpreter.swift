@@ -375,7 +375,14 @@ public final class DexInterpreter: @unchecked Sendable {
 
             case 0x27: // throw
                 let val = try getReg(aa)
-                let msg = val.asString ?? val.asObject?.className ?? "DexException"
+                var msg = val.asString ?? val.asObject?.className ?? "DexException"
+                if let inst = val.asObject as? DexClassInstance, let code = inst.fields["code"]?.asInt {
+                    msg += " (HTTP \(code))"
+                }
+                let trace = recentCalls.suffix(12).joined(separator: " → ")
+                if !trace.isEmpty {
+                    msg += " | Trace: \(trace)"
+                }
                 try throwOrHandle(ExtensionError.parseError(msg))
 
             case 0x28: // goto
