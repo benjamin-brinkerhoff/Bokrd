@@ -116,7 +116,15 @@ public enum KotlinxSerializationBridge {
              "Lkotlinx/serialization/json/JsonObjectSerializer;",
              "Lkotlinx/serialization/json/JsonArraySerializer;",
              "Lkotlinx/serialization/json/JsonPrimitiveSerializer;":
-            return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonElement;", payload: raw))
+            let concreteClass: String
+            if raw is [String: Any] {
+                concreteClass = "Lkotlinx/serialization/json/JsonObject;"
+            } else if raw is [Any] {
+                concreteClass = "Lkotlinx/serialization/json/JsonArray;"
+            } else {
+                concreteClass = "Lkotlinx/serialization/json/JsonPrimitive;"
+            }
+            return .object(DexNativeObject(className: concreteClass, payload: raw))
         case "Lkotlinx/serialization/internal/ArrayListSerializer;":
             let elemSerializer = (strategy as? DexClassInstance)?.fields["element"]?.asObject
             guard let arr = raw as? [Any] else {
@@ -280,7 +288,15 @@ public enum KotlinxSerializationBridge {
             case "decodeNull":
                 return .object(nil)
             case "decodeJsonElement":
-                return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonElement;", payload: dec.value))
+                let concreteClass: String
+                if dec.value is [String: Any] {
+                    concreteClass = "Lkotlinx/serialization/json/JsonObject;"
+                } else if dec.value is [Any] {
+                    concreteClass = "Lkotlinx/serialization/json/JsonArray;"
+                } else {
+                    concreteClass = "Lkotlinx/serialization/json/JsonPrimitive;"
+                }
+                return .object(DexNativeObject(className: concreteClass, payload: dec.value))
             default:
                 return nil
             }

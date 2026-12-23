@@ -70,7 +70,7 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             return DexNativeObject(className: className, payload: initial)
         case "Ljava/util/ArrayList;", "Ljava/util/LinkedList;":
             return DexNativeObject(className: className, payload: [DexValue]())
-        case "Ljava/util/HashMap;", "Ljava/util/LinkedHashMap;":
+        case "Ljava/util/HashMap;", "Ljava/util/LinkedHashMap;", "Ljava/util/concurrent/ConcurrentHashMap;":
             return DexNativeObject(className: className, payload: [String: DexValue]())
         case "Ljava/util/HashSet;":
             return DexNativeObject(className: className, payload: [String]())
@@ -185,6 +185,27 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
 
         case ("Lkotlin/ResultKt;", "throwOnFailure"):
             return .void
+
+        case ("Lkotlinx/coroutines/CoroutineScopeKt;", "coroutineScope"):
+            guard let block = args.first?.asObject else { return .object(nil) }
+            let scope = DexClassInstance(className: "Lkotlinx/coroutines/CoroutineScope;")
+            let cont = args.count > 1 ? args[1] : .object(DexClassInstance(className: "Lkotlin/coroutines/Continuation;"))
+            return try interpreter.invoke(
+                target: block,
+                className: block.className,
+                methodName: "invoke",
+                descriptor: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+                args: [.object(scope), cont]
+            )
+
+        case ("Lkotlin/coroutines/jvm/internal/Boxing;", "boxBoolean"):
+            return .object(DexNativeObject(className: "Ljava/lang/Boolean;", payload: NSNumber(value: args.first?.asBool ?? false)))
+
+        case ("Lkotlin/coroutines/jvm/internal/Boxing;", "boxInt"):
+            return .object(DexNativeObject(className: "Ljava/lang/Integer;", payload: NSNumber(value: args.first?.asInt ?? 0)))
+
+        case ("Lkotlin/coroutines/jvm/internal/Boxing;", "boxLong"):
+            return .object(DexNativeObject(className: "Ljava/lang/Long;", payload: NSNumber(value: args.first?.asLong ?? 0)))
 
         case ("Lkotlin/coroutines/jvm/internal/SpillingKt;", "nullOutSpilledVariable"):
             return args.first ?? .object(nil)
@@ -527,6 +548,20 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                     map[key] = args[1]
                     native.payload = map
                     return args[1]
+                }
+                return .object(nil)
+            case "putIfAbsent":
+                if args.count >= 2, let key = args[0].asString {
+                    if let existing = map[key] { return existing }
+                    map[key] = args[1]
+                    native.payload = map
+                }
+                return .object(nil)
+            case "remove":
+                if let key = args.first?.asString {
+                    let removed = map.removeValue(forKey: key)
+                    native.payload = map
+                    return removed ?? .object(nil)
                 }
                 return .object(nil)
             case "get":

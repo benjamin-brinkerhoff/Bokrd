@@ -1,6 +1,10 @@
 #if canImport(SwiftUI)
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 import BokrdDomain
+import BokrdExtensionAPI
 
 /// Full-bleed edge-to-edge hero Title Card matching Tadami Aurora screenshot 5.jpg.
 public struct TitleCardView: View {
@@ -8,6 +12,9 @@ public struct TitleCardView: View {
     public let item: MediaItem
     @State private var currentItem: MediaItem
     @State private var chapters: [Chapter] = []
+    @State private var isLoadingChapters: Bool = false
+    @State private var chapterError: String?
+    @State private var copiedTrace: Bool = false
 
     public init(item: MediaItem) {
         self.item = item
@@ -134,10 +141,54 @@ public struct TitleCardView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Chapters (\(chapters.count))")
-                                .font(.headline)
-                                .foregroundStyle(.white)
-                            if chapters.isEmpty {
+                            HStack {
+                                Text("Chapters (\(chapters.count))")
+                                    .font(.headline)
+                                    .foregroundStyle(.white)
+                                Spacer()
+                                Button {
+                                    Task { await fetchRemoteDetailsAndChapters() }
+                                } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(AuroraTheme.accentSecondary)
+                                }
+                                .disabled(isLoadingChapters)
+                            }
+                            if isLoadingChapters && chapters.isEmpty {
+                                HStack(spacing: 10) {
+                                    ProgressView()
+                                    Text("Loading chapters...")
+                                        .font(.footnote)
+                                        .foregroundStyle(AuroraTheme.textSecondary)
+                                }
+                                .padding(.vertical, 8)
+                            } else if let chapterError, chapters.isEmpty {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Could not load chapters")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.orange)
+                                    ScrollView {
+                                        Text(chapterError)
+                                            .font(.caption2.monospaced())
+                                            .foregroundStyle(AuroraTheme.textSecondary)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .frame(maxHeight: 160)
+                                    Button(copiedTrace ? "Copied" : "Copy Trace") {
+                                        #if canImport(UIKit)
+                                        UIPasteboard.general.string = "\(currentItem.title): \(chapterError)"
+                                        #endif
+                                        copiedTrace = true
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .auroraGlassCard(cornerRadius: 12)
+                                    .foregroundStyle(.white)
+                                }
+                                .padding(12)
+                                .auroraGlassCard(cornerRadius: 14)
+                            } else if chapters.isEmpty {
                                 Text("No chapters loaded yet.")
                                     .font(.footnote)
                                     .foregroundStyle(AuroraTheme.textSecondary)
@@ -187,6 +238,53 @@ public struct TitleCardView: View {
                 currentItem = refreshed
             }
             chapters = (try? container.libraryRepository.fetchChapters(mediaItemId: item.id)) ?? []
+        }
+        .task {
+            if chapters.isEmpty {
+                await fetchRemoteDetailsAndChapters()
+            }
+        }
+    }
+
+    private func fetchRemoteDetailsAndChapters() async {
+        isLoadingChapters = true
+        chapterError = nil
+        copiedTrace = false
+        defer { isLoadingChapters = false }
+
+        do {
+            let resolvedId = try await container.ensureSourceLoaded(sourceId: currentItem.sourceId, mediaType: currentItem.mediaType)
+            let isNovelApk: Bool = {
+                guard currentItem.mediaType == .novel,
+                      let src = container.loadedNovelSources.first(where: { $0.id == currentItem.sourceId }),
+                      let ext = container.installedExtensions.first(where: { $0.packageName == src.pluginId })
+                else { return false }
+                return ext.localPath.lowercased().hasSuffix(".apk")
+            }()
+
+            if currentItem.mediaType == .manga || isNovelApk {
+                if let updated = try? await container.activeMangaRuntime.details(sourceId: resolvedId, item: currentItem) {
+                    currentItem = updated
+                }
+                let fetched = try await container.activeMangaRuntime.chapters(sourceId: resolvedId, item: currentItem)
+                chapters = fetched
+            } else {
+                if let updated = try? await container.novelRuntime.details(sourceId: resolvedId, item: currentItem) {
+                    currentItem = updated
+                }
+                let fetched = try await container.novelRuntime.chapters(sourceId: resolvedId, item: currentItem)
+                chapters = fetched
+            }
+        } catch let extErr as ExtensionError {
+            if case .cloudflareRequired = extErr {
+                container.handleError(extErr)
+            } else {
+                chapterError = extErr.localizedDescription
+                container.logDiagnostic("Chapters [\(currentItem.title)]: \(extErr.localizedDescription)")
+            }
+        } catch {
+            chapterError = error.localizedDescription
+            container.logDiagnostic("Chapters [\(currentItem.title)]: \(error.localizedDescription)")
         }
     }
 }
