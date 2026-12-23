@@ -54,15 +54,16 @@ public protocol HttpTransport: Sendable {
     func execute(request: HttpRequestData, sourceId: Int64) async throws -> HttpResponseData
 }
 
+private final class HttpBlockingResultBox: @unchecked Sendable {
+    var result: Result<HttpResponseData, Error>?
+}
+
 public extension HttpTransport {
     func executeBlocking(request: HttpRequestData, sourceId: Int64) throws -> HttpResponseData {
         if let urlTransport = self as? URLSessionHttpTransport {
             return try urlTransport.executeDataTaskBlocking(request: request, sourceId: sourceId)
         }
-        final class ResultBox: @unchecked Sendable {
-            var result: Result<HttpResponseData, Error>?
-        }
-        let box = ResultBox()
+        let box = HttpBlockingResultBox()
         let semaphore = DispatchSemaphore(value: 0)
         Task.detached {
             do {
