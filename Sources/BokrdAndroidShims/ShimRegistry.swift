@@ -16,6 +16,7 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
         "Ljava/util/",
         "Ljava/net/",
         "Lkotlin/",
+        "Lkotlinx/",
         "Lorg/json/",
         "Lcom/google/gson/",
         "Lokhttp3/",
@@ -31,6 +32,11 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
 
     public func construct(className: String, descriptor: String, args: [DexValue], interpreter: DexInterpreter) throws -> DexObject {
         switch className {
+        case "Lkotlinx/coroutines/CancellableContinuationImpl;":
+            let cont = DexClassInstance(className: className)
+            if let parent = args.first { cont.fields["delegate"] = parent }
+            cont.fields["result"] = .object(nil)
+            return cont
         case "Ljava/lang/StringBuilder;", "Ljava/lang/StringBuffer;":
             let initial = args.first?.asString ?? ""
             return DexNativeObject(className: className, payload: initial)
@@ -83,6 +89,17 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
         case ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNullParameter"),
              ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNullExpressionValue"),
              ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNull"):
+            return .void
+
+        case ("Lkotlin/coroutines/intrinsics/IntrinsicsKt;", "getCOROUTINE_SUSPENDED"),
+             ("Lkotlin/coroutines/intrinsics/IntrinsicsKt__IntrinsicsKt;", "getCOROUTINE_SUSPENDED"):
+            return .object(DexNativeObject(className: "Ljava/lang/Object;", payload: "COROUTINE_SUSPENDED"))
+
+        case ("Lkotlin/coroutines/intrinsics/IntrinsicsKt;", "intercepted"),
+             ("Lkotlin/coroutines/intrinsics/IntrinsicsKt__IntrinsicsJvmKt;", "intercepted"):
+            return args.first ?? .object(nil)
+
+        case ("Lkotlin/ResultKt;", "throwOnFailure"):
             return .void
 
         case ("Lorg/jsoup/Jsoup;", "parse"):
@@ -238,6 +255,25 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 return .bool(suite.object(forKey: prefix + key) as? Bool ?? fallback)
             default:
                 break
+            }
+        }
+
+        // kotlinx.coroutines.CancellableContinuationImpl
+        if target.className == "Lkotlinx/coroutines/CancellableContinuationImpl;",
+           let cont = target as? DexClassInstance
+        {
+            switch methodName {
+            case "initCancellability", "invokeOnCancellation":
+                return .void
+            case "resumeWith", "resume":
+                if let val = args.first { cont.fields["result"] = val }
+                return .void
+            case "getResult":
+                return cont.fields["result"] ?? .object(nil)
+            case "isActive":
+                return .bool(true)
+            default:
+                return .void
             }
         }
 
