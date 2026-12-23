@@ -4,6 +4,7 @@ import BokrdExtensionAPI
 
 /// Coordinates native Swift shims for Java, Kotlin, JSON, OkHttp, Jsoup, Android, Rx, and Tachiyomi source-api classes.
 public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
+    public static let coroutineSuspended = DexNativeObject(className: "Ljava/lang/Object;", payload: "COROUTINE_SUSPENDED")
     public let transport: HttpTransport
     public var currentSourceId: Int64 = 0
 
@@ -109,7 +110,7 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
 
         case ("Lkotlin/coroutines/intrinsics/IntrinsicsKt;", "getCOROUTINE_SUSPENDED"),
              ("Lkotlin/coroutines/intrinsics/IntrinsicsKt__IntrinsicsKt;", "getCOROUTINE_SUSPENDED"):
-            return .object(DexNativeObject(className: "Ljava/lang/Object;", payload: "COROUTINE_SUSPENDED"))
+            return .object(Self.coroutineSuspended)
 
         case ("Lkotlin/coroutines/intrinsics/IntrinsicsKt;", "intercepted"),
              ("Lkotlin/coroutines/intrinsics/IntrinsicsKt__IntrinsicsJvmKt;", "intercepted"):

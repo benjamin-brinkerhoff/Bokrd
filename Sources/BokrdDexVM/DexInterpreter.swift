@@ -388,8 +388,52 @@ public final class DexInterpreter: @unchecked Sendable {
                 let raw = UInt32(try readInsn(pc + 1)) | (UInt32(try readInsn(pc + 2)) << 16)
                 try safeJump(Int(Int32(bitPattern: raw)))
 
-            case 0x2b, 0x2c: // packed-switch / sparse-switch (fallthrough safe stub)
-                pc += 3
+            case 0x2b: // packed-switch
+                let key = (try getReg(aa)).asInt
+                let rel = Int32(bitPattern: UInt32(try readInsn(pc + 1)) | (UInt32(try readInsn(pc + 2)) << 16))
+                let tablePc = pc + Int(rel)
+                if tablePc >= 0, tablePc + 3 < insns.count, insns[tablePc] == 0x0100 {
+                    let size = Int(insns[tablePc + 1])
+                    let firstKey = Int32(bitPattern: UInt32(insns[tablePc + 2]) | (UInt32(insns[tablePc + 3]) << 16))
+                    let idx = Int(key &- firstKey)
+                    if idx >= 0, idx < size, tablePc + 5 + idx * 2 < insns.count {
+                        let base = tablePc + 4 + idx * 2
+                        let targetRel = Int32(bitPattern: UInt32(insns[base]) | (UInt32(insns[base + 1]) << 16))
+                        try safeJump(Int(targetRel))
+                    } else {
+                        pc += 3
+                    }
+                } else {
+                    pc += 3
+                }
+
+            case 0x2c: // sparse-switch
+                let key = (try getReg(aa)).asInt
+                let rel = Int32(bitPattern: UInt32(try readInsn(pc + 1)) | (UInt32(try readInsn(pc + 2)) << 16))
+                let tablePc = pc + Int(rel)
+                if tablePc >= 0, tablePc + 1 < insns.count, insns[tablePc] == 0x0200 {
+                    let size = Int(insns[tablePc + 1])
+                    var matched: Int?
+                    if size > 0, tablePc + 2 + size * 4 <= insns.count {
+                        let keysStart = tablePc + 2
+                        let targetsStart = keysStart + size * 2
+                        for i in 0..<size {
+                            let k = Int32(bitPattern: UInt32(insns[keysStart + i * 2]) | (UInt32(insns[keysStart + i * 2 + 1]) << 16))
+                            if k == key {
+                                let t = Int32(bitPattern: UInt32(insns[targetsStart + i * 2]) | (UInt32(insns[targetsStart + i * 2 + 1]) << 16))
+                                matched = Int(t)
+                                break
+                            }
+                        }
+                    }
+                    if let targetRel = matched {
+                        try safeJump(targetRel)
+                    } else {
+                        pc += 3
+                    }
+                } else {
+                    pc += 3
+                }
 
             case 0x2d, 0x2e, 0x2f, 0x30, 0x31: // cmpl/cmpg float/double, cmp-long
                 let w1 = try readInsn(pc + 1)
@@ -410,14 +454,32 @@ public final class DexInterpreter: @unchecked Sendable {
                 try setReg(aa, .int(cmp))
                 pc += 2
 
-            case 0x32, 0x33, 0x34, 0x35, 0x36, 0x37: // if-eq..if-le
+            case 0x32, 0x33: // if-eq, if-ne (with real object identity semantics)
+                let valA = try getReg(aa & 0x0f)
+                let valB = try getReg((aa >> 4) & 0x0f)
+                let offset = Int(Int16(bitPattern: try readInsn(pc + 1)))
+                let areEqual: Bool
+                switch (valA, valB) {
+                case (.object(let oa), .object(let ob)):
+                    areEqual = (oa === ob)
+                case (.object(nil), _):
+                    areEqual = (valB.asInt == 0)
+                case (_, .object(nil)):
+                    areEqual = (valA.asInt == 0)
+                case (.object, _), (_, .object):
+                    areEqual = false
+                default:
+                    areEqual = (valA.asInt == valB.asInt)
+                }
+                let cond = (opcode == 0x32) ? areEqual : !areEqual
+                if cond { try safeJump(offset) } else { pc += 2 }
+
+            case 0x34, 0x35, 0x36, 0x37: // if-lt..if-le
                 let a = (try getReg(aa & 0x0f)).asInt
                 let b = (try getReg((aa >> 4) & 0x0f)).asInt
                 let offset = Int(Int16(bitPattern: try readInsn(pc + 1)))
                 let cond: Bool
                 switch opcode {
-                case 0x32: cond = a == b
-                case 0x33: cond = a != b
                 case 0x34: cond = a < b
                 case 0x35: cond = a >= b
                 case 0x36: cond = a > b
@@ -546,6 +608,9 @@ public final class DexInterpreter: @unchecked Sendable {
                                     useExactClass: isExact
                                 )
                             }
+                        } else {
+                            let shortCls = ref.className.split(separator: "/").last.map { String($0).replacingOccurrences(of: ";", with: "") } ?? ref.className
+                            recordCall("[null] \(shortCls).\(ref.name)")
                         }
                     } catch {
                         try throwOrHandle(error)
@@ -587,6 +652,9 @@ public final class DexInterpreter: @unchecked Sendable {
                                     useExactClass: isExact
                                 )
                             }
+                        } else {
+                            let shortCls = ref.className.split(separator: "/").last.map { String($0).replacingOccurrences(of: ";", with: "") } ?? ref.className
+                            recordCall("[null] \(shortCls).\(ref.name)")
                         }
                     } catch {
                         try throwOrHandle(error)
