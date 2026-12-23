@@ -47,6 +47,14 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
         if className == "Leu/kanade/tachiyomi/source/model/SChapter;", fieldName == "Companion" {
             return .object(DexNativeObject(className: "Leu/kanade/tachiyomi/source/model/SChapter$Companion;", payload: "Companion"))
         }
+        if className == "Leu/kanade/tachiyomi/source/model/UpdateStrategy;" {
+            if fieldName == "ALWAYS_UPDATE" {
+                return .object(DexNativeObject(className: className, payload: Int32(0)))
+            }
+            if fieldName == "ONLY_FETCH_ONCE" {
+                return .object(DexNativeObject(className: className, payload: Int32(1)))
+            }
+        }
         if fieldName == "INSTANCE", className.hasPrefix("Lkotlinx/serialization/") {
             return .object(DexNativeObject(className: className, payload: className))
         }
@@ -410,6 +418,10 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             }
         }
 
+        if methodName == "ordinal", let native = target as? DexNativeObject, let ord = native.payload as? Int32 {
+            return .int(ord)
+        }
+
         if methodName == "getClass" {
             return .object(DexNativeObject(className: "Ljava/lang/Class;", payload: target.className))
         }
@@ -701,6 +713,14 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 let helper = DexClassInstance(className: "Leu/kanade/tachiyomi/network/NetworkHelper;")
                 inst.fields["network"] = .object(helper)
                 return .object(helper)
+            }
+            if methodName == "getUpdate_strategy" {
+                if let existing = inst.fields["update_strategy"], existing.asObject != nil {
+                    return existing
+                }
+                let strategy = DexNativeObject(className: "Leu/kanade/tachiyomi/source/model/UpdateStrategy;", payload: Int32(0))
+                inst.fields["update_strategy"] = .object(strategy)
+                return .object(strategy)
             }
             if methodName == "getClient" {
                 if let existing = inst.fields["client"] {

@@ -66,6 +66,16 @@ public struct TitleCardView: View {
                             }
                             .font(.subheadline)
                             .foregroundStyle(AuroraTheme.textSecondary)
+                            if let thumb = currentItem.thumbnailUrl, !thumb.isEmpty {
+                                Text("cover: \(thumb)")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(AuroraTheme.textSecondary.opacity(0.65))
+                                    .lineLimit(1)
+                            } else {
+                                Text("cover: (empty)")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(AuroraTheme.textSecondary.opacity(0.65))
+                            }
                         }
                         .padding(.horizontal, 16)
                         .padding(.bottom, 18)

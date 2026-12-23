@@ -413,6 +413,8 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
         let inst = DexClassInstance(className: "Leu/kanade/tachiyomi/source/model/SMangaImpl;")
         inst.fields["url"] = .string(item.url)
         inst.fields["title"] = .string(item.title)
+        inst.fields["status"] = .int(Int32(item.status.rawValue))
+        inst.fields["update_strategy"] = .object(DexNativeObject(className: "Leu/kanade/tachiyomi/source/model/UpdateStrategy;", payload: Int32(0)))
         if let thumb = item.thumbnailUrl { inst.fields["thumbnail_url"] = .string(thumb) }
         return inst
     }
