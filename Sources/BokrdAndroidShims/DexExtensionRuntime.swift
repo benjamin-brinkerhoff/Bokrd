@@ -272,15 +272,35 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
                 args: [.object(DexNativeObject(className: "Lokhttp3/Response;", payload: response))]
             )
         } catch ExtensionError.missingNativeClass(let missing) where missing.contains(requestMethod) {
-            // Fall back to extensions-lib 1.6 Kotlin coroutine suspend API
-            let continuation = DexNativeObject(className: "Lkotlin/coroutines/Continuation;", payload: "stub")
-            parsed = try entry.vm.invoke(
-                target: entry.instance,
-                className: entry.meta.className,
-                methodName: suspendMethod,
-                descriptor: suspendDesc,
-                args: args + [.object(continuation)]
-            )
+            // Fall back to extensions-lib 1.6 Kotlin coroutine suspend API.
+            // Run on a dedicated GCD queue so blocking OkHttp Call.execute/enqueue never starves Swift's cooperative pool.
+            let continuation = DexClassInstance(className: "Lkotlin/coroutines/Continuation;")
+            continuation.fields["result"] = .object(nil)
+            let suspendResult: DexValue = try await withCheckedThrowingContinuation { cont in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    do {
+                        let val = try entry.vm.invoke(
+                            target: entry.instance,
+                            className: entry.meta.className,
+                            methodName: suspendMethod,
+                            descriptor: suspendDesc,
+                            args: args + [.object(continuation)]
+                        )
+                        cont.resume(returning: val)
+                    } catch {
+                        cont.resume(throwing: error)
+                    }
+                }
+            }
+            if let desc = (suspendResult.asObject as? DexNativeObject)?.payload as? String,
+               desc == "COROUTINE_SUSPENDED",
+               let resumed = continuation.fields["result"],
+               resumed.asObject != nil
+            {
+                parsed = resumed
+            } else {
+                parsed = suspendResult
+            }
         }
         guard let pageInst = parsed.asObject as? DexClassInstance else {
             let desc = (parsed.asObject as? DexNativeObject)?.payload as? String ?? String(describing: parsed.asObject?.className ?? "nil")

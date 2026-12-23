@@ -70,7 +70,7 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             return DexNativeObject(className: className, payload: [String: String]())
         case "Lokhttp3/FormBody$Builder;":
             return DexNativeObject(className: className, payload: [(String, String)]())
-        case "Lokhttp3/OkHttpClient$Builder;":
+        case "Lokhttp3/OkHttpClient;", "Lokhttp3/OkHttpClient$Builder;":
             return DexNativeObject(className: className, payload: OkHttpClientState())
         case "Leu/kanade/tachiyomi/source/model/SMangaImpl;":
             return DexClassInstance(className: className)
@@ -156,6 +156,22 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             let urlStr = args.first?.asString ?? ""
             let headers = (args.count > 1 ? (args[1].asObject as? DexNativeObject)?.payload as? [String: String] : nil) ?? [:]
             return .object(DexNativeObject(className: "Lokhttp3/Request;", payload: HttpRequestData(url: URL(string: urlStr) ?? URL(string: "about:blank")!, method: "GET", headers: headers)))
+
+        case ("Leu/kanade/tachiyomi/network/RequestsKt;", "POST"):
+            let urlStr = args.first?.asString ?? ""
+            let headers = (args.count > 1 ? (args[1].asObject as? DexNativeObject)?.payload as? [String: String] : nil) ?? [:]
+            return .object(DexNativeObject(className: "Lokhttp3/Request;", payload: HttpRequestData(url: URL(string: urlStr) ?? URL(string: "about:blank")!, method: "POST", headers: headers)))
+
+        case ("Leu/kanade/tachiyomi/network/OkHttpExtensionsKt;", "await"),
+             ("Leu/kanade/tachiyomi/network/OkHttpExtensionsKt;", "awaitSuccess"):
+            if let callObj = args.first?.asObject as? DexNativeObject,
+               let call = callObj.payload as? OkHttpCallData
+            {
+                call.isExecuted = true
+                let resp = try call.transport.executeBlocking(request: call.request, sourceId: call.sourceId)
+                return .object(DexNativeObject(className: "Lokhttp3/Response;", payload: resp))
+            }
+            return .object(nil)
 
         case ("Lrx/Observable;", "just"):
             return args.first ?? .object(nil)
@@ -252,7 +268,14 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
         }
 
         // OkHttp
-        if let okhttpResult = OkHttpBridge.invokeVirtual(target: target, methodName: methodName, args: args) {
+        if let okhttpResult = try OkHttpBridge.invokeVirtual(
+            target: target,
+            methodName: methodName,
+            args: args,
+            transport: transport,
+            sourceId: currentSourceId,
+            interpreter: interpreter
+        ) {
             return okhttpResult
         }
 
@@ -274,8 +297,8 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             }
         }
 
-        // kotlinx.coroutines.CancellableContinuationImpl
-        if target.className == "Lkotlinx/coroutines/CancellableContinuationImpl;",
+        // kotlinx.coroutines.CancellableContinuationImpl / kotlin.coroutines.Continuation
+        if (target.className == "Lkotlinx/coroutines/CancellableContinuationImpl;" || target.className == "Lkotlin/coroutines/Continuation;"),
            let cont = target as? DexClassInstance
         {
             switch methodName {

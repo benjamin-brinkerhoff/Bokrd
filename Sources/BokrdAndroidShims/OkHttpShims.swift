@@ -23,6 +23,20 @@ public final class OkHttpClientState: @unchecked Sendable {
     public init() {}
 }
 
+public final class OkHttpCallData: @unchecked Sendable {
+    public let request: HttpRequestData
+    public let transport: HttpTransport
+    public let sourceId: Int64
+    public var isExecuted: Bool = false
+    public var isCanceled: Bool = false
+
+    public init(request: HttpRequestData, transport: HttpTransport, sourceId: Int64) {
+        self.request = request
+        self.transport = transport
+        self.sourceId = sourceId
+    }
+}
+
 public enum OkHttpBridge {
     public static func executeWithInterceptors(
         initial: HttpRequestData,
@@ -33,8 +47,31 @@ public enum OkHttpBridge {
         }
     }
 
-    public static func invokeVirtual(target: DexObject, methodName: String, args: [DexValue]) -> DexValue? {
-        guard let native = target as? DexNativeObject else { return nil }
+    public static func invokeVirtual(
+        target: DexObject,
+        methodName: String,
+        args: [DexValue],
+        transport: HttpTransport? = nil,
+        sourceId: Int64 = 0,
+        interpreter: DexInterpreter? = nil
+    ) throws -> DexValue? {
+        guard let native = target as? DexNativeObject else {
+            // Even if an OkHttpClient was constructed as a generic DexClassInstance, handle newCall/newBuilder.
+            if target.className == "Lokhttp3/OkHttpClient;" {
+                if methodName == "newCall",
+                   let reqObj = args.first?.asObject as? DexNativeObject,
+                   let req = reqObj.payload as? HttpRequestData,
+                   let transport
+                {
+                    let call = OkHttpCallData(request: req, transport: transport, sourceId: sourceId)
+                    return .object(DexNativeObject(className: "Lokhttp3/Call;", payload: call))
+                }
+                if methodName == "newBuilder" {
+                    return .object(DexNativeObject(className: "Lokhttp3/OkHttpClient$Builder;", payload: OkHttpClientState()))
+                }
+            }
+            return nil
+        }
 
         if let builder = native.payload as? OkHttpRequestBuilder {
             switch methodName {
@@ -51,6 +88,22 @@ public enum OkHttpBridge {
                     for (k, v) in map { builder.headers[k] = v }
                 }
                 return .object(native)
+            case "get":
+                builder.method = "GET"
+                builder.body = nil
+                return .object(native)
+            case "post":
+                builder.method = "POST"
+                return .object(native)
+            case "put":
+                builder.method = "PUT"
+                return .object(native)
+            case "delete":
+                builder.method = "DELETE"
+                return .object(native)
+            case "method":
+                if let m = args.first?.asString { builder.method = m }
+                return .object(native)
             case "build":
                 return .object(DexNativeObject(className: "Lokhttp3/Request;", payload: builder.build()))
             default:
@@ -62,6 +115,11 @@ public enum OkHttpBridge {
             switch methodName {
             case "url":
                 return .string(req.url.absoluteString)
+            case "method":
+                return .string(req.method)
+            case "header":
+                let key = args.first?.asString ?? ""
+                return .string(req.headers[key])
             case "newBuilder":
                 let b = OkHttpRequestBuilder()
                 b.urlString = req.url.absoluteString
@@ -74,7 +132,53 @@ public enum OkHttpBridge {
             }
         }
 
-        if let resp = native.payload as? HttpResponseData {
+        if let call = native.payload as? OkHttpCallData {
+            switch methodName {
+            case "request":
+                return .object(DexNativeObject(className: "Lokhttp3/Request;", payload: call.request))
+            case "cancel":
+                call.isCanceled = true
+                return .void
+            case "isExecuted":
+                return .bool(call.isExecuted)
+            case "isCanceled":
+                return .bool(call.isCanceled)
+            case "execute":
+                call.isExecuted = true
+                let resp = try call.transport.executeBlocking(request: call.request, sourceId: call.sourceId)
+                return .object(DexNativeObject(className: "Lokhttp3/Response;", payload: resp))
+            case "enqueue":
+                call.isExecuted = true
+                guard let callback = args.first?.asObject, let interpreter else {
+                    return .void
+                }
+                do {
+                    let resp = try call.transport.executeBlocking(request: call.request, sourceId: call.sourceId)
+                    let respObj = DexNativeObject(className: "Lokhttp3/Response;", payload: resp)
+                    _ = try interpreter.invoke(
+                        target: callback,
+                        className: callback.className,
+                        methodName: "onResponse",
+                        descriptor: "(Lokhttp3/Call;Lokhttp3/Response;)V",
+                        args: [.object(native), .object(respObj)]
+                    )
+                } catch {
+                    let errObj = DexNativeObject(className: "Ljava/io/IOException;", payload: error.localizedDescription)
+                    _ = try? interpreter.invoke(
+                        target: callback,
+                        className: callback.className,
+                        methodName: "onFailure",
+                        descriptor: "(Lokhttp3/Call;Ljava/io/IOException;)V",
+                        args: [.object(native), .object(errObj)]
+                    )
+                }
+                return .void
+            default:
+                return nil
+            }
+        }
+
+        if let resp = native.payload as? HttpResponseData, target.className == "Lokhttp3/Response;" {
             switch methodName {
             case "code": return .int(Int32(resp.statusCode))
             case "isSuccessful": return .bool(resp.isSuccessful)
@@ -83,24 +187,49 @@ public enum OkHttpBridge {
             case "header":
                 let key = args.first?.asString ?? ""
                 return .string(resp.headers[key])
+            case "request":
+                return .object(DexNativeObject(className: "Lokhttp3/Request;", payload: HttpRequestData(url: resp.url)))
+            case "close":
+                return .void
             default:
                 return nil
             }
         }
 
         if target.className == "Lokhttp3/ResponseBody;", let resp = native.payload as? HttpResponseData {
-            if methodName == "string" {
+            switch methodName {
+            case "string":
                 return .string(resp.bodyString)
+            case "close":
+                return .void
+            default:
+                return nil
             }
         }
 
         if let client = native.payload as? OkHttpClientState {
             switch methodName {
-            case "addInterceptor":
-                if let obj = args.first?.asObject { client.interceptors.append(obj) }
+            case "addInterceptor", "addNetworkInterceptor",
+                 "connectTimeout", "readTimeout", "writeTimeout", "callTimeout",
+                 "followRedirects", "followSslRedirects", "cookieJar", "dns",
+                 "cache", "retryOnConnectionFailure":
+                if methodName == "addInterceptor", let obj = args.first?.asObject {
+                    client.interceptors.append(obj)
+                }
                 return .object(native)
+            case "newBuilder":
+                let copy = OkHttpClientState()
+                copy.interceptors = client.interceptors
+                return .object(DexNativeObject(className: "Lokhttp3/OkHttpClient$Builder;", payload: copy))
             case "build":
-                return .object(native)
+                return .object(DexNativeObject(className: "Lokhttp3/OkHttpClient;", payload: client))
+            case "newCall":
+                guard let reqObj = args.first?.asObject as? DexNativeObject,
+                      let req = reqObj.payload as? HttpRequestData,
+                      let transport
+                else { return nil }
+                let call = OkHttpCallData(request: req, transport: transport, sourceId: sourceId)
+                return .object(DexNativeObject(className: "Lokhttp3/Call;", payload: call))
             default:
                 return nil
             }
