@@ -17,6 +17,43 @@ public final class OkHttpRequestBuilder: @unchecked Sendable {
     }
 }
 
+public final class OkHttpUrlBuilder: @unchecked Sendable {
+    public var components: URLComponents
+
+    public init(urlString: String) {
+        self.components = URLComponents(string: urlString) ?? URLComponents()
+    }
+
+    public func addPathSegment(_ segment: String) {
+        var path = components.path
+        if path.isEmpty || !path.hasSuffix("/") { path.append("/") }
+        path.append(segment.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+        components.path = path
+    }
+
+    public func addPathSegments(_ segments: String) {
+        for seg in segments.split(separator: "/") where !seg.isEmpty {
+            addPathSegment(String(seg))
+        }
+    }
+
+    public func addQueryParameter(name: String, value: String?) {
+        var items = components.queryItems ?? []
+        items.append(URLQueryItem(name: name, value: value))
+        components.queryItems = items
+    }
+
+    public func setQueryParameter(name: String, value: String?) {
+        var items = (components.queryItems ?? []).filter { $0.name != name }
+        items.append(URLQueryItem(name: name, value: value))
+        components.queryItems = items
+    }
+
+    public func buildString() -> String {
+        components.url?.absoluteString ?? components.string ?? ""
+    }
+}
+
 public final class OkHttpClientState: @unchecked Sendable {
     public var interceptors: [DexObject] = []
 
@@ -82,6 +119,55 @@ public enum OkHttpBridge {
                 return .object(nil)
             default:
                 return nil
+            }
+        }
+
+        if target.className == "Lokhttp3/HttpUrl;", let urlStr = native.payload as? String {
+            switch methodName {
+            case "newBuilder":
+                return .object(DexNativeObject(className: "Lokhttp3/HttpUrl$Builder;", payload: OkHttpUrlBuilder(urlString: urlStr)))
+            case "toString":
+                return .string(urlStr)
+            case "encodedPath":
+                return .string(URLComponents(string: urlStr)?.path ?? "/")
+            case "host":
+                return .string(URLComponents(string: urlStr)?.host ?? "")
+            case "scheme":
+                return .string(URLComponents(string: urlStr)?.scheme ?? "https")
+            default:
+                return nil
+            }
+        }
+
+        if let urlBuilder = native.payload as? OkHttpUrlBuilder {
+            switch methodName {
+            case "addPathSegment", "addEncodedPathSegment":
+                if let seg = args.first?.asString { urlBuilder.addPathSegment(seg) }
+                return .object(native)
+            case "addPathSegments", "addEncodedPathSegments":
+                if let segs = args.first?.asString { urlBuilder.addPathSegments(segs) }
+                return .object(native)
+            case "addQueryParameter", "addEncodedQueryParameter":
+                if args.count >= 1, let name = args[0].asString {
+                    urlBuilder.addQueryParameter(name: name, value: args.count > 1 ? args[1].asString : nil)
+                }
+                return .object(native)
+            case "setQueryParameter", "setEncodedQueryParameter":
+                if args.count >= 1, let name = args[0].asString {
+                    urlBuilder.setQueryParameter(name: name, value: args.count > 1 ? args[1].asString : nil)
+                }
+                return .object(native)
+            case "removeAllQueryParameters":
+                if let name = args.first?.asString {
+                    urlBuilder.components.queryItems = urlBuilder.components.queryItems?.filter { $0.name != name }
+                }
+                return .object(native)
+            case "build":
+                return .object(DexNativeObject(className: "Lokhttp3/HttpUrl;", payload: urlBuilder.buildString()))
+            case "toString":
+                return .string(urlBuilder.buildString())
+            default:
+                return .object(native)
             }
         }
 

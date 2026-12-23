@@ -161,6 +161,25 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             }
             return .string("")
 
+        case ("Lkotlin/text/StringsKt;", "isBlank"),
+             ("Lkotlin/text/StringsKt__StringsJVMKt;", "isBlank"):
+            let s = args.first?.asString ?? ""
+            return .bool(s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+        case ("Lkotlin/text/StringsKt;", "trim"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "trim"):
+            let s = args.first?.asString ?? ""
+            return .string(s.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        case ("Lkotlinx/serialization/json/okio/OkioStreamsKt;", "decodeFromBufferedSource"):
+            if args.count >= 3,
+               let srcObj = args[2].asObject as? DexNativeObject,
+               let resp = srcObj.payload as? HttpResponseData
+            {
+                throw ExtensionError.parseError("HTTP \(resp.statusCode) (\(resp.body.count) bytes) received — generic kotlinx.serialization Okio decoding is not yet implemented in the DEX interpreter.")
+            }
+            return .object(nil)
+
         case ("Lorg/jsoup/Jsoup;", "parse"):
             let html = args.first?.asString ?? ""
             let baseUri = args.count > 1 ? (args[1].asString ?? "") : ""
@@ -414,6 +433,10 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
 
         // Generic SManga/SChapter/Page getter/setter fallback on DexClassInstance
         if let inst = target as? DexClassInstance {
+            if methodName == "iterator", target.className == "Leu/kanade/tachiyomi/source/model/FilterList;" {
+                let iter = DexListIterator(items: [])
+                return .object(DexNativeObject(className: "Ljava/util/Iterator;", payload: iter))
+            }
             if methodName == "getClient" {
                 if let existing = inst.fields["client"] {
                     return existing
