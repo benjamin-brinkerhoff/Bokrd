@@ -15,6 +15,7 @@ public final class DexInterpreter: @unchecked Sendable {
     private var initializedClasses: Set<String> = []
     private var bridges: [NativeClassBridge] = []
     private var instructionsExecuted: Int = 0
+    public private(set) var firstCalls: [String] = []
     public private(set) var recentCalls: [String] = []
 
     public init(instructionBudget: Int = 500_000, maxCallDepth: Int = 64) {
@@ -58,6 +59,7 @@ public final class DexInterpreter: @unchecked Sendable {
     public func resetBudget() {
         instructionsExecuted = 0
         callDepth = 0
+        firstCalls.removeAll(keepingCapacity: true)
         recentCalls.removeAll(keepingCapacity: true)
     }
 
@@ -147,10 +149,22 @@ public final class DexInterpreter: @unchecked Sendable {
     }
 
     private func recordCall(_ entry: String) {
+        if firstCalls.count < 40 {
+            firstCalls.append(entry)
+        }
         if recentCalls.count >= 32 {
             recentCalls.removeFirst(recentCalls.count - 31)
         }
         recentCalls.append(entry)
+    }
+
+    public func formattedTrace() -> String {
+        if firstCalls.count < 40 || recentCalls.count < 32 {
+            return firstCalls.joined(separator: " → ")
+        }
+        let head = firstCalls.joined(separator: " → ")
+        let tail = recentCalls.suffix(20).joined(separator: " → ")
+        return "START: \(head) | END: \(tail)"
     }
 
     private func execute(code: DexCodeItem, method: DexMethodRef, dex: DexFile?, args: [DexValue]) throws -> DexValue {
@@ -379,7 +393,7 @@ public final class DexInterpreter: @unchecked Sendable {
                 if let inst = val.asObject as? DexClassInstance, let code = inst.fields["code"]?.asInt {
                     msg += " (HTTP \(code))"
                 }
-                let trace = recentCalls.suffix(20).joined(separator: " → ")
+                let trace = formattedTrace()
                 if !trace.isEmpty {
                     msg += " | Trace: \(trace)"
                 }

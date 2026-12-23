@@ -1,5 +1,8 @@
 #if canImport(SwiftUI)
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 import BokrdDomain
 import BokrdExtensionAPI
 
@@ -21,6 +24,7 @@ public struct SourceCatalogView: View {
     @State private var items: [MediaItem] = []
     @State private var isLoading: Bool = false
     @State private var errorMessage: String?
+    @State private var copiedTrace: Bool = false
 
     private let columns = [
         GridItem(.adaptive(minimum: 110), spacing: 12)
@@ -90,27 +94,45 @@ public struct SourceCatalogView: View {
                         Text("Could not load catalog")
                             .font(.headline)
                             .foregroundStyle(.white)
-                        Text(errorMessage)
-                            .font(.caption)
-                            .foregroundStyle(AuroraTheme.textSecondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
-                        HStack(spacing: 12) {
+                        ScrollView {
+                            Text(errorMessage)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(AuroraTheme.textSecondary)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10)
+                        }
+                        .frame(maxHeight: 200)
+                        .auroraGlassCard(cornerRadius: 12)
+                        .padding(.horizontal, 16)
+                        HStack(spacing: 10) {
                             Button("Retry") {
+                                copiedTrace = false
                                 Task { await load(reset: true) }
                             }
                             .font(.subheadline.bold())
-                            .padding(.horizontal, 18).padding(.vertical, 9)
+                            .padding(.horizontal, 16).padding(.vertical, 9)
                             .background(AuroraTheme.pillGradient)
                             .foregroundStyle(.white)
                             .clipShape(Capsule())
+
+                            Button(copiedTrace ? "Copied" : "Copy Trace") {
+                                #if canImport(UIKit)
+                                UIPasteboard.general.string = "\(sourceName): \(errorMessage)"
+                                #endif
+                                copiedTrace = true
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .auroraGlassCard(cornerRadius: 18)
+                            .foregroundStyle(.white)
 
                             if let webUrl = URL(string: baseUrl), !baseUrl.isEmpty {
                                 Button("Open Web") {
                                     container.cloudflareChallenge = CloudflareChallengeRequest(url: webUrl, sourceId: sourceId)
                                 }
                                 .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 16).padding(.vertical, 9)
+                                .padding(.horizontal, 14).padding(.vertical, 9)
                                 .auroraGlassCard(cornerRadius: 18)
                                 .foregroundStyle(.white)
                             }

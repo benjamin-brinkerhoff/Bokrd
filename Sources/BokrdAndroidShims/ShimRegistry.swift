@@ -26,6 +26,7 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
         "Lorg/json/",
         "Lcom/google/gson/",
         "Lokhttp3/",
+        "Lokio/",
         "Lorg/jsoup/",
         "Landroid/",
         "Lrx/",
@@ -34,6 +35,13 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
 
     public func handlesClass(_ descriptor: String) -> Bool {
         Self.handledPrefixes.contains { descriptor.hasPrefix($0) }
+    }
+
+    public func getStaticField(className: String, fieldName: String, descriptor: String) throws -> DexValue? {
+        if className == "Lokhttp3/HttpUrl;", fieldName == "Companion" {
+            return .object(DexNativeObject(className: "Lokhttp3/HttpUrl$Companion;", payload: "Companion"))
+        }
+        return nil
     }
 
     public func construct(className: String, descriptor: String, args: [DexValue], interpreter: DexInterpreter) throws -> DexObject {
@@ -73,6 +81,8 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             return DexNativeObject(className: className, payload: [(String, String)]())
         case "Lokhttp3/OkHttpClient;", "Lokhttp3/OkHttpClient$Builder;":
             return DexNativeObject(className: className, payload: OkHttpClientState())
+        case "Lokhttp3/CacheControl$Builder;":
+            return DexNativeObject(className: className, payload: "cacheBuilder")
         case "Leu/kanade/tachiyomi/source/model/SMangaImpl;":
             return DexClassInstance(className: className)
         case "Leu/kanade/tachiyomi/source/model/SChapterImpl;":
@@ -122,6 +132,34 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
 
         case ("Lkotlin/ResultKt;", "throwOnFailure"):
             return .void
+
+        case ("Lkotlin/coroutines/jvm/internal/SpillingKt;", "nullOutSpilledVariable"):
+            return args.first ?? .object(nil)
+
+        case ("Lkotlin/io/CloseableKt;", "closeFinally"):
+            return .void
+
+        case ("Lkotlin/collections/SetsKt;", "emptySet"),
+             ("Lkotlin/collections/SetsKt__SetsKt;", "emptySet"):
+            return .object(DexNativeObject(className: "Ljava/util/HashSet;", payload: [String]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "collectionSizeOrDefault"),
+             ("Lkotlin/collections/CollectionsKt__IterablesKt;", "collectionSizeOrDefault"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return .int(Int32(list.count))
+            }
+            return args.count > 1 ? args[1] : .int(10)
+
+        case ("Lkotlin/collections/CollectionsKt;", "joinToString$default"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "joinToString$default"):
+            let sep = (args.count > 1 ? args[1].asString : nil) ?? ", "
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return .string(list.compactMap { $0.asString }.joined(separator: sep))
+            }
+            if let strs = (args.first?.asObject as? DexNativeObject)?.payload as? [String] {
+                return .string(strs.joined(separator: sep))
+            }
+            return .string("")
 
         case ("Lorg/jsoup/Jsoup;", "parse"):
             let html = args.first?.asString ?? ""
@@ -227,6 +265,46 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             }
         }
 
+        if methodName == "getClass" {
+            return .object(DexNativeObject(className: "Ljava/lang/Class;", payload: target.className))
+        }
+
+        // Iterator over [DexValue]
+        if let native = target as? DexNativeObject, let iter = native.payload as? DexListIterator {
+            switch methodName {
+            case "hasNext":
+                return .bool(iter.index < iter.items.count)
+            case "next":
+                guard iter.index < iter.items.count else { return .object(nil) }
+                let item = iter.items[iter.index]
+                iter.index += 1
+                return item
+            default:
+                break
+            }
+        }
+
+        // HashSet / Set of Strings
+        if let native = target as? DexNativeObject, var set = native.payload as? [String], target.className == "Ljava/util/HashSet;" {
+            switch methodName {
+            case "add":
+                if let s = args.first?.asString, !set.contains(s) {
+                    set.append(s)
+                    native.payload = set
+                }
+                return .bool(true)
+            case "size":
+                return .int(Int32(set.count))
+            case "isEmpty":
+                return .bool(set.isEmpty)
+            case "iterator":
+                let iter = DexListIterator(items: set.map { .string($0) })
+                return .object(DexNativeObject(className: "Ljava/util/Iterator;", payload: iter))
+            default:
+                break
+            }
+        }
+
         // ArrayList / LinkedList
         if let native = target as? DexNativeObject, var list = native.payload as? [DexValue] {
             switch methodName {
@@ -241,6 +319,9 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 return .int(Int32(list.count))
             case "isEmpty":
                 return .bool(list.isEmpty)
+            case "iterator":
+                let iter = DexListIterator(items: list)
+                return .object(DexNativeObject(className: "Ljava/util/Iterator;", payload: iter))
             default:
                 break
             }
@@ -301,6 +382,12 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 let key = args.first?.asString ?? ""
                 let fallback = args.count > 1 ? args[1].asBool : false
                 return .bool(suite.object(forKey: prefix + key) as? Bool ?? fallback)
+            case "getStringSet":
+                let key = args.first?.asString ?? ""
+                if let saved = suite.stringArray(forKey: prefix + key) {
+                    return .object(DexNativeObject(className: "Ljava/util/HashSet;", payload: saved))
+                }
+                return args.count > 1 ? args[1] : .object(DexNativeObject(className: "Ljava/util/HashSet;", payload: [String]()))
             default:
                 break
             }
@@ -379,5 +466,14 @@ enum StringBridge {
         case "toString": return .string(str)
         default: return .string(str)
         }
+    }
+}
+
+final class DexListIterator: @unchecked Sendable {
+    let items: [DexValue]
+    var index: Int = 0
+
+    init(items: [DexValue]) {
+        self.items = items
     }
 }

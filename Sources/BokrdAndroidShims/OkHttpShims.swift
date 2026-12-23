@@ -73,10 +73,37 @@ public enum OkHttpBridge {
             return nil
         }
 
+        if target.className == "Lokhttp3/HttpUrl$Companion;" {
+            switch methodName {
+            case "get", "parse":
+                if let urlStr = args.first?.asString, !urlStr.isEmpty {
+                    return .object(DexNativeObject(className: "Lokhttp3/HttpUrl;", payload: urlStr))
+                }
+                return .object(nil)
+            default:
+                return nil
+            }
+        }
+
+        if target.className == "Lokhttp3/CacheControl$Builder;" {
+            switch methodName {
+            case "build":
+                return .object(DexNativeObject(className: "Lokhttp3/CacheControl;", payload: "cache"))
+            default:
+                return .object(native)
+            }
+        }
+
         if let builder = native.payload as? OkHttpRequestBuilder {
             switch methodName {
             case "url":
-                builder.urlString = args.first?.asString ?? ""
+                if let s = args.first?.asString {
+                    builder.urlString = s
+                } else if let urlObj = args.first?.asObject as? DexNativeObject,
+                          let s = urlObj.payload as? String
+                {
+                    builder.urlString = s
+                }
                 return .object(native)
             case "header", "addHeader":
                 if args.count >= 2, let k = args[0].asString, let v = args[1].asString {
@@ -87,6 +114,8 @@ public enum OkHttpBridge {
                 if let map = (args.first?.asObject as? DexNativeObject)?.payload as? [String: String] {
                     for (k, v) in map { builder.headers[k] = v }
                 }
+                return .object(native)
+            case "cacheControl", "tag":
                 return .object(native)
             case "get":
                 builder.method = "GET"
@@ -200,6 +229,8 @@ public enum OkHttpBridge {
             switch methodName {
             case "string":
                 return .string(resp.bodyString)
+            case "source":
+                return .object(DexNativeObject(className: "Lokio/BufferedSource;", payload: resp))
             case "close":
                 return .void
             default:

@@ -304,7 +304,7 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
         }
         guard let pageInst = parsed.asObject as? DexClassInstance else {
             let desc = (parsed.asObject as? DexNativeObject)?.payload as? String ?? String(describing: parsed.asObject?.className ?? "nil")
-            let trace = entry.vm.recentCalls.suffix(12).joined(separator: " → ")
+            let trace = entry.vm.formattedTrace()
             if desc == "COROUTINE_SUSPENDED" {
                 throw ExtensionError.parseError("Extension suspended (COROUTINE_SUSPENDED). Trace: \(trace)")
             }
