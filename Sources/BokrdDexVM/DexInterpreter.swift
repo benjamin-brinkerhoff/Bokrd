@@ -537,8 +537,20 @@ public final class DexInterpreter: @unchecked Sendable {
                 let objReg = (aa >> 4) & 0x0f
                 let fieldIdx = Int(try readInsn(pc + 1))
                 if let dex, fieldIdx < dex.fields.count, let inst = (try getReg(objReg)).asObject as? DexClassInstance {
-                    let fallback: DexValue = (opcode == 0x54) ? .object(nil) : .int(0)
-                    try setReg(dst, inst.fields[dex.fields[fieldIdx].name] ?? fallback)
+                    let field = dex.fields[fieldIdx]
+                    if let existing = inst.fields[field.name] {
+                        try setReg(dst, existing)
+                    } else if opcode == 0x54,
+                              field.typeDescriptor == "Lokhttp3/OkHttpClient;",
+                              let bridge = findBridge(for: field.typeDescriptor),
+                              let client = try? bridge.construct(className: field.typeDescriptor, descriptor: "()V", args: [], interpreter: self)
+                    {
+                        inst.fields[field.name] = .object(client)
+                        try setReg(dst, .object(client))
+                    } else {
+                        let fallback: DexValue = (opcode == 0x54) ? .object(nil) : .int(0)
+                        try setReg(dst, fallback)
+                    }
                 }
                 pc += 2
 
@@ -562,8 +574,16 @@ public final class DexInterpreter: @unchecked Sendable {
                               let val = try bridge.getStaticField(className: ref.className, fieldName: ref.name, descriptor: ref.typeDescriptor)
                     {
                         try setReg(aa, val)
+                    } else if opcode == 0x62,
+                              ref.typeDescriptor == "Lokhttp3/OkHttpClient;",
+                              let bridge = findBridge(for: ref.typeDescriptor),
+                              let client = try? bridge.construct(className: ref.typeDescriptor, descriptor: "()V", args: [], interpreter: self)
+                    {
+                        let val: DexValue = .object(client)
+                        staticFields[key] = val
+                        try setReg(aa, val)
                     } else {
-                        try setReg(aa, .int(0))
+                        try setReg(aa, (opcode == 0x62) ? .object(nil) : .int(0))
                     }
                 }
                 pc += 2
