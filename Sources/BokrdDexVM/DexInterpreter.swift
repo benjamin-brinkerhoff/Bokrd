@@ -15,6 +15,7 @@ public final class DexInterpreter: @unchecked Sendable {
     private var initializedClasses: Set<String> = []
     private var bridges: [NativeClassBridge] = []
     private var instructionsExecuted: Int = 0
+    public private(set) var recentCalls: [String] = []
 
     public init(instructionBudget: Int = 500_000, maxCallDepth: Int = 64) {
         self.instructionBudget = instructionBudget
@@ -57,6 +58,7 @@ public final class DexInterpreter: @unchecked Sendable {
     public func resetBudget() {
         instructionsExecuted = 0
         callDepth = 0
+        recentCalls.removeAll(keepingCapacity: true)
     }
 
     public func invoke(
@@ -122,21 +124,33 @@ public final class DexInterpreter: @unchecked Sendable {
     ) throws -> DexValue {
         let lookupClass = useExactClass ? className : (receiver?.className ?? className)
 
+        let shortCls = lookupClass.split(separator: "/").last.map { String($0).replacingOccurrences(of: ";", with: "") } ?? lookupClass
+
         if let (encoded, dex) = resolveMethod(className: lookupClass, name: methodName, descriptor: descriptor),
            let code = encoded.code
         {
+            recordCall("[dex] \(shortCls).\(methodName)")
             let fullArgs = receiver.map { [.object($0)] + args } ?? args
             return try execute(code: code, method: encoded.method, dex: dex, args: fullArgs)
         }
 
         if let bridge = findBridge(for: lookupClass) ?? findBridge(for: className) {
+            recordCall("[shim] \(shortCls).\(methodName)")
             if let receiver {
                 return try bridge.invokeVirtual(target: receiver, methodName: methodName, descriptor: descriptor, args: args, interpreter: self)
             }
             return try bridge.invokeStatic(className: className, methodName: methodName, descriptor: descriptor, args: args, interpreter: self)
         }
 
+        recordCall("[miss] \(shortCls).\(methodName)")
         throw ExtensionError.missingNativeClass("\(lookupClass).\(methodName)\(descriptor)")
+    }
+
+    private func recordCall(_ entry: String) {
+        if recentCalls.count >= 16 {
+            recentCalls.removeFirst(recentCalls.count - 15)
+        }
+        recentCalls.append(entry)
     }
 
     private func execute(code: DexCodeItem, method: DexMethodRef, dex: DexFile?, args: [DexValue]) throws -> DexValue {

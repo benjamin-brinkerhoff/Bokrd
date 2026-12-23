@@ -304,10 +304,11 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
         }
         guard let pageInst = parsed.asObject as? DexClassInstance else {
             let desc = (parsed.asObject as? DexNativeObject)?.payload as? String ?? String(describing: parsed.asObject?.className ?? "nil")
+            let trace = entry.vm.recentCalls.suffix(12).joined(separator: " → ")
             if desc == "COROUTINE_SUSPENDED" {
-                throw ExtensionError.parseError("Extension suspended inside Kotlin coroutine awaiting OkHttp Call.enqueue/Continuation resumption (not yet completed in v1 DEX interpreter).")
+                throw ExtensionError.parseError("Extension suspended (COROUTINE_SUSPENDED). Trace: \(trace)")
             }
-            throw ExtensionError.parseError("Extension returned unexpected result (\(desc)) instead of MangasPage.")
+            throw ExtensionError.parseError("Unexpected result (\(desc)) instead of MangasPage. Trace: \(trace)")
         }
         let hasNext = pageInst.fields["hasNextPage"]?.asBool ?? false
         let rawList = (pageInst.fields["mangas"]?.asObject as? DexNativeObject)?.payload as? [DexValue] ?? []

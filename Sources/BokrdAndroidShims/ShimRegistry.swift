@@ -318,6 +318,14 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
 
         // Generic SManga/SChapter/Page getter/setter fallback on DexClassInstance
         if let inst = target as? DexClassInstance {
+            if methodName == "getClient" {
+                if let existing = inst.fields["client"] {
+                    return existing
+                }
+                let client = DexNativeObject(className: "Lokhttp3/OkHttpClient;", payload: OkHttpClientState())
+                inst.fields["client"] = .object(client)
+                return .object(client)
+            }
             if methodName.hasPrefix("set"), args.count >= 1 {
                 let rawKey = String(methodName.dropFirst(3))
                 let key = rawKey.prefix(1).lowercased() + rawKey.dropFirst()
