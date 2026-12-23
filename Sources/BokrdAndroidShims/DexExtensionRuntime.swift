@@ -209,12 +209,17 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
             )
         } catch ExtensionError.missingNativeClass(let missing) where missing.contains("chapterListRequest") {
             let emptyChapters = DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]())
-            parsed = try await invokeSuspend(
-                entry: entry,
-                methodName: "getMangaUpdate",
-                descriptor: "(Leu/kanade/tachiyomi/source/model/SManga;Ljava/util/List;ZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;",
-                args: [.object(sManga), .object(emptyChapters), .bool(false), .bool(true)]
-            )
+            do {
+                parsed = try await invokeSuspend(
+                    entry: entry,
+                    methodName: "getMangaUpdate",
+                    descriptor: "(Leu/kanade/tachiyomi/source/model/SManga;Ljava/util/List;ZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;",
+                    args: [.object(sManga), .object(emptyChapters), .bool(false), .bool(true)]
+                )
+            } catch {
+                let diag = "[http: \(OkHttpBridge.lastExchangeSummary) | jsonKeys: \(KotlinxSerializationBridge.lastDecodedKeys)]"
+                throw ExtensionError.parseError("\(error.localizedDescription) \(diag)")
+            }
         }
 
         let rawList: [DexValue]

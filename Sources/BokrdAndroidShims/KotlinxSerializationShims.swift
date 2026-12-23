@@ -94,12 +94,20 @@ public final class KotlinxJsonDecoder: @unchecked Sendable {
 }
 
 public enum KotlinxSerializationBridge {
+    private static let keysLock = NSLock()
+    private static var _lastDecodedKeys: String = ""
+    public static var lastDecodedKeys: String {
+        keysLock.withLock { _lastDecodedKeys }
+    }
+
     public static func decodeFromJSONData(
         _ data: Data,
         strategy: DexObject,
         interpreter: DexInterpreter
     ) throws -> DexValue {
         let jsonObject = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        let keysDesc = (jsonObject as? [String: Any]).map { $0.keys.sorted().joined(separator: ",") } ?? "non-object"
+        keysLock.withLock { _lastDecodedKeys = keysDesc }
         let decoder = DexNativeObject(
             className: "Lkotlinx/serialization/encoding/Decoder;",
             payload: KotlinxJsonDecoder(value: jsonObject, isRoot: true)

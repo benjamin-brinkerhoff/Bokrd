@@ -76,6 +76,10 @@ public struct TitleCardView: View {
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(AuroraTheme.textSecondary.opacity(0.65))
                             }
+                            Text("url: \(currentItem.url)")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(AuroraTheme.textSecondary.opacity(0.55))
+                                .lineLimit(1)
                         }
                         .padding(.horizontal, 16)
                         .padding(.bottom, 18)

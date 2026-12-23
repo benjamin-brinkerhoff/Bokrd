@@ -86,6 +86,17 @@ public final class OkHttpCallData: @unchecked Sendable {
 }
 
 public enum OkHttpBridge {
+    private static let summaryLock = NSLock()
+    private static var _lastExchangeSummary: String = ""
+    public static var lastExchangeSummary: String {
+        summaryLock.withLock { _lastExchangeSummary }
+    }
+    public static func recordExchange(url: URL, status: Int, bytes: Int) {
+        summaryLock.withLock {
+            _lastExchangeSummary = "\(url.absoluteString) -> HTTP \(status) (\(bytes)B)"
+        }
+    }
+
     public static func executeWithInterceptors(
         initial: HttpRequestData,
         interceptors: [(HttpRequestData) -> HttpRequestData]
@@ -272,6 +283,7 @@ public enum OkHttpBridge {
             case "execute":
                 call.isExecuted = true
                 let resp = try call.transport.executeBlocking(request: call.request, sourceId: call.sourceId)
+                recordExchange(url: call.request.url, status: resp.statusCode, bytes: resp.body.count)
                 return .object(DexNativeObject(className: "Lokhttp3/Response;", payload: resp))
             case "enqueue":
                 call.isExecuted = true
@@ -280,6 +292,7 @@ public enum OkHttpBridge {
                 }
                 do {
                     let resp = try call.transport.executeBlocking(request: call.request, sourceId: call.sourceId)
+                    recordExchange(url: call.request.url, status: resp.statusCode, bytes: resp.body.count)
                     let respObj = DexNativeObject(className: "Lokhttp3/Response;", payload: resp)
                     _ = try interpreter.invoke(
                         target: callback,
