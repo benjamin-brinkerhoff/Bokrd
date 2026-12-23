@@ -1,0 +1,74 @@
+name: iOS Build & Test
+
+on:
+  push:
+    branches: [ main, feat/* ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Swift package unit tests
+        run: swift test
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app
+        run: |
+          xcodebuild \
+            -project Bokrd.xcodeproj \
+            -scheme Bokrd \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package and verify IPA
+        run: |
+          rm -rf build/Payload build/Bokrd-unsigned.ipa
+          mkdir -p build/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/Bokrd.app build/Payload/
+          cd build && zip -q -r -y -X Bokrd-unsigned.ipa Payload
+          unzip -t Bokrd-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bokrd-unsigned-ipa
+          path: build/Bokrd-unsigned.ipa
+          compression-level: 6
+          retention-days: 14
+
+      - name: Publish direct IPA pre-release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest-dev"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/Bokrd-unsigned.ipa --clobber
+            gh release edit "$TAG" --notes "Direct unsigned IPA from commit \`${{ github.sha }}\` (no zip extraction required)."
+          else
+            gh release create "$TAG" build/Bokrd-unsigned.ipa \
+              --target "${{ github.sha }}" \
+              --prerelease \
+              --title "Bokrd Latest Dev Build" \
+              --notes "Direct unsigned IPA from commit \`${{ github.sha }}\` (no zip extraction required)."
+          fi

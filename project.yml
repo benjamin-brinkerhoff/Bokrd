@@ -1,0 +1,49 @@
+name: Bokrd
+options:
+  bundleIdPrefix: com.bokrd
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "15.4"
+packages:
+  BokrdKit:
+    path: .
+targets:
+  Bokrd:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: App
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bokrd.reader
+        PRODUCT_NAME: Bokrd
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.10"
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+    dependencies:
+      - package: BokrdKit
+        product: BokrdDomain
+      - package: BokrdKit
+        product: BokrdExtensionAPI
+      - package: BokrdKit
+        product: BokrdRepoDecoder
+      - package: BokrdKit
+        product: BokrdData
+      - package: BokrdKit
+        product: BokrdDexVM
+      - package: BokrdKit
+        product: BokrdAndroidShims
+      - package: BokrdKit
+        product: BokrdNovelJS
+      - package: BokrdKit
+        product: BokrdAppUI
+schemes:
+  Bokrd:
+    build:
+      targets:
+        Bokrd: all
