@@ -15,6 +15,11 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
         "Ljava/lang/",
         "Ljava/util/",
         "Ljava/net/",
+        "Ljava/time/",
+        "Ljava/text/",
+        "Ljava/io/",
+        "Ljava/nio/",
+        "Ljavax/",
         "Lkotlin/",
         "Lkotlinx/",
         "Lorg/json/",
@@ -37,6 +42,11 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             if let parent = args.first { cont.fields["delegate"] = parent }
             cont.fields["result"] = .object(nil)
             return cont
+        case "Ljava/text/SimpleDateFormat;":
+            let df = DateFormatter()
+            if let pattern = args.first?.asString { df.dateFormat = pattern }
+            df.locale = Locale(identifier: "en_US_POSIX")
+            return DexNativeObject(className: className, payload: df)
         case "Ljava/lang/StringBuilder;", "Ljava/lang/StringBuffer;":
             let initial = args.first?.asString ?? ""
             return DexNativeObject(className: className, payload: initial)
@@ -86,6 +96,12 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
 
     public func invokeStatic(className: String, methodName: String, descriptor: String, args: [DexValue], interpreter: DexInterpreter) throws -> DexValue {
         switch (className, methodName) {
+        case ("Ljava/time/format/DateTimeFormatter;", "ofPattern"):
+            let df = DateFormatter()
+            if let pattern = args.first?.asString { df.dateFormat = pattern }
+            df.locale = Locale(identifier: "en_US_POSIX")
+            return .object(DexNativeObject(className: "Ljava/time/format/DateTimeFormatter;", payload: df))
+
         case ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNullParameter"),
              ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNullExpressionValue"),
              ("Lkotlin/jvm/internal/Intrinsics;", "checkNotNull"):

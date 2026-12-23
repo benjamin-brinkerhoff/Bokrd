@@ -283,7 +283,11 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
             )
         }
         guard let pageInst = parsed.asObject as? DexClassInstance else {
-            return MediaPage(items: [], hasNextPage: false)
+            let desc = (parsed.asObject as? DexNativeObject)?.payload as? String ?? String(describing: parsed.asObject?.className ?? "nil")
+            if desc == "COROUTINE_SUSPENDED" {
+                throw ExtensionError.parseError("Extension suspended inside Kotlin coroutine awaiting OkHttp Call.enqueue/Continuation resumption (not yet completed in v1 DEX interpreter).")
+            }
+            throw ExtensionError.parseError("Extension returned unexpected result (\(desc)) instead of MangasPage.")
         }
         let hasNext = pageInst.fields["hasNextPage"]?.asBool ?? false
         let rawList = (pageInst.fields["mangas"]?.asObject as? DexNativeObject)?.payload as? [DexValue] ?? []
