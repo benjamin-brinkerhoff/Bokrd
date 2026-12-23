@@ -85,6 +85,8 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
             requestMethod: "popularMangaRequest",
             requestDesc: "(I)Lokhttp3/Request;",
             parseMethod: "popularMangaParse",
+            suspendMethod: "getPopularManga",
+            suspendDesc: "(ILkotlin/coroutines/Continuation;)Ljava/lang/Object;",
             args: [.int(Int32(page))]
         )
     }
@@ -95,6 +97,8 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
             requestMethod: "latestUpdatesRequest",
             requestDesc: "(I)Lokhttp3/Request;",
             parseMethod: "latestUpdatesParse",
+            suspendMethod: "getLatestUpdates",
+            suspendDesc: "(ILkotlin/coroutines/Continuation;)Ljava/lang/Object;",
             args: [.int(Int32(page))]
         )
     }
@@ -106,6 +110,8 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
             requestMethod: "searchMangaRequest",
             requestDesc: "(ILjava/lang/String;Leu/kanade/tachiyomi/source/model/FilterList;)Lokhttp3/Request;",
             parseMethod: "searchMangaParse",
+            suspendMethod: "getSearchManga",
+            suspendDesc: "(ILjava/lang/String;Leu/kanade/tachiyomi/source/model/FilterList;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;",
             args: [.int(Int32(page)), .string(query), .object(filterList)]
         )
     }
@@ -237,39 +243,45 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
         requestMethod: String,
         requestDesc: String,
         parseMethod: String,
+        suspendMethod: String,
+        suspendDesc: String,
         args: [DexValue]
     ) async throws -> MediaPage {
         let entry = try requireSource(sourceId)
         entry.vm.resetBudget()
         entry.shims.currentSourceId = sourceId
 
-        let reqVal: DexValue
+        let parsed: DexValue
         do {
-            reqVal = try entry.vm.invoke(
+            let reqVal = try entry.vm.invoke(
                 target: entry.instance,
                 className: entry.meta.className,
                 methodName: requestMethod,
                 descriptor: requestDesc,
                 args: args
             )
-        } catch ExtensionError.missingNativeClass(let missing) {
-            let declared = (entry.vm.classDef(for: entry.meta.className).map {
-                ($0.directMethods + $0.virtualMethods).map(\.method.name)
-            } ?? []).filter { !$0.hasPrefix("<") }
-            let preview = Array(Set(declared)).sorted().prefix(12).joined(separator: ", ")
-            throw ExtensionError.missingNativeClass("\(missing) [source uses different API; declared: \(preview)]")
+            guard let req = (reqVal.asObject as? DexNativeObject)?.payload as? HttpRequestData else {
+                throw ExtensionError.parseError("Source did not return a valid OkHttp Request for \(requestMethod)")
+            }
+            let response = try await transport.execute(request: req, sourceId: sourceId)
+            parsed = try entry.vm.invoke(
+                target: entry.instance,
+                className: entry.meta.className,
+                methodName: parseMethod,
+                descriptor: "(Lokhttp3/Response;)Leu/kanade/tachiyomi/source/model/MangasPage;",
+                args: [.object(DexNativeObject(className: "Lokhttp3/Response;", payload: response))]
+            )
+        } catch ExtensionError.missingNativeClass(let missing) where missing.contains(requestMethod) {
+            // Fall back to extensions-lib 1.6 Kotlin coroutine suspend API
+            let continuation = DexNativeObject(className: "Lkotlin/coroutines/Continuation;", payload: "stub")
+            parsed = try entry.vm.invoke(
+                target: entry.instance,
+                className: entry.meta.className,
+                methodName: suspendMethod,
+                descriptor: suspendDesc,
+                args: args + [.object(continuation)]
+            )
         }
-        guard let req = (reqVal.asObject as? DexNativeObject)?.payload as? HttpRequestData else {
-            throw ExtensionError.parseError("Source did not return a valid OkHttp Request for \(requestMethod)")
-        }
-        let response = try await transport.execute(request: req, sourceId: sourceId)
-        let parsed = try entry.vm.invoke(
-            target: entry.instance,
-            className: entry.meta.className,
-            methodName: parseMethod,
-            descriptor: "(Lokhttp3/Response;)Leu/kanade/tachiyomi/source/model/MangasPage;",
-            args: [.object(DexNativeObject(className: "Lokhttp3/Response;", payload: response))]
-        )
         guard let pageInst = parsed.asObject as? DexClassInstance else {
             return MediaPage(items: [], hasNextPage: false)
         }
