@@ -115,6 +115,13 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             let inst = DexClassInstance(className: className)
             if let elem = args.first { inst.fields["element"] = elem }
             return inst
+        case "Lkotlin/Pair;":
+            let inst = DexClassInstance(className: className)
+            if args.count >= 1 { inst.fields["first"] = args[0] }
+            if args.count >= 2 { inst.fields["second"] = args[1] }
+            return inst
+        case "Lkotlin/text/Regex;":
+            return DexNativeObject(className: className, payload: args.first?.asString ?? "")
         case "Lkotlin/Triple;":
             let inst = DexClassInstance(className: className)
             if args.count >= 1 { inst.fields["first"] = args[0] }
@@ -236,6 +243,35 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
              ("Lkotlin/text/StringsKt__StringsKt;", "trim"):
             let s = args.first?.asString ?? ""
             return .string(s.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        case ("Lkotlin/text/StringsKt;", "removePrefix"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "removePrefix"):
+            let s = args.first?.asString ?? ""
+            let prefix = args.count > 1 ? (args[1].asString ?? "") : ""
+            if s.hasPrefix(prefix) {
+                return .string(String(s.dropFirst(prefix.count)))
+            }
+            return .string(s)
+
+        case ("Lkotlin/text/StringsKt;", "startsWith$default"),
+             ("Lkotlin/text/StringsKt__StringsJVMKt;", "startsWith$default"):
+            let s = args.first?.asString ?? ""
+            let prefix = args.count > 1 ? (args[1].asString ?? "") : ""
+            let ignoreCase = args.count > 2 ? args[2].asBool : false
+            if ignoreCase {
+                return .bool(s.lowercased().hasPrefix(prefix.lowercased()))
+            }
+            return .bool(s.hasPrefix(prefix))
+
+        case ("Lkotlin/collections/MapsKt;", "emptyMap"),
+             ("Lkotlin/collections/MapsKt__MapsKt;", "emptyMap"):
+            return .object(DexNativeObject(className: "Ljava/util/LinkedHashMap;", payload: [String: DexValue]()))
+
+        case ("Lkotlinx/serialization/json/JsonElementKt;", "getJsonPrimitive"):
+            guard let obj = args.first?.asObject as? DexNativeObject else {
+                return args.first ?? .object(nil)
+            }
+            return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonPrimitive;", payload: obj.payload))
 
         case ("Lkotlinx/serialization/json/okio/OkioStreamsKt;", "decodeFromBufferedSource"):
             if args.count >= 3,
@@ -508,6 +544,50 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             return serResult
         }
 
+        // kotlinx.serialization.json.JsonObject / JsonPrimitive / JsonElement
+        if let native = target as? DexNativeObject,
+           target.className == "Lkotlinx/serialization/json/JsonObject;" || target.className == "Lkotlinx/serialization/json/JsonElement;",
+           let dict = native.payload as? [String: Any],
+           methodName == "get",
+           let key = args.first?.asString
+        {
+            guard let raw = dict[key], !(raw is NSNull) else { return .object(nil) }
+            if raw is [String: Any] {
+                return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonObject;", payload: raw))
+            }
+            if raw is [Any] {
+                return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonArray;", payload: raw))
+            }
+            return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonPrimitive;", payload: raw))
+        }
+
+        if let native = target as? DexNativeObject,
+           target.className == "Lkotlinx/serialization/json/JsonPrimitive;" || target.className == "Lkotlinx/serialization/json/JsonElement;",
+           methodName == "getContent"
+        {
+            if let s = native.payload as? String { return .string(s) }
+            if let n = native.payload as? NSNumber { return .string(n.stringValue) }
+            return .string("")
+        }
+
+        // kotlin.text.Regex
+        if let native = target as? DexNativeObject,
+           target.className == "Lkotlin/text/Regex;",
+           let pattern = native.payload as? String,
+           methodName == "replaceFirst",
+           args.count >= 2,
+           let input = args[0].asString,
+           let replacement = args[1].asString
+        {
+            if let regex = try? NSRegularExpression(pattern: pattern),
+               let match = regex.firstMatch(in: input, range: NSRange(input.startIndex..., in: input))
+            {
+                let result = regex.stringByReplacingMatches(in: input, range: match.range, withTemplate: replacement)
+                return .string(result)
+            }
+            return .string(input)
+        }
+
         // JSONObject / JSONArray / Gson
         if let jsonResult = try JsonBridge.invokeVirtual(target: target, methodName: methodName, args: args) {
             return jsonResult
@@ -629,6 +709,8 @@ enum StringBridge {
             let a = args.first?.asString ?? ""
             let b = args.count > 1 ? (args[1].asString ?? "") : ""
             return .string(str.replacingOccurrences(of: a, with: b))
+        case "concat":
+            return .string(str + (args.first?.asString ?? ""))
         case "substring":
             let start = max(0, Int(args.first?.asInt ?? 0))
             let end = args.count > 1 ? min(str.count, Int(args[1].asInt)) : str.count
