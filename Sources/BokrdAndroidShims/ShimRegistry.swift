@@ -157,18 +157,22 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             let raw = args.first?.asString ?? ""
             return .object(DexNativeObject(className: "Landroid/net/Uri;", payload: URL(string: raw) as Any))
 
-        case ("Leu/kanade/tachiyomi/network/RequestsKt;", "GET"):
+        case ("Leu/kanade/tachiyomi/network/RequestsKt;", "GET"),
+             ("Leu/kanade/tachiyomi/network/RequestsKt;", "GET$default"):
             let urlStr = args.first?.asString ?? ""
             let headers = (args.count > 1 ? (args[1].asObject as? DexNativeObject)?.payload as? [String: String] : nil) ?? [:]
             return .object(DexNativeObject(className: "Lokhttp3/Request;", payload: HttpRequestData(url: URL(string: urlStr) ?? URL(string: "about:blank")!, method: "GET", headers: headers)))
 
-        case ("Leu/kanade/tachiyomi/network/RequestsKt;", "POST"):
+        case ("Leu/kanade/tachiyomi/network/RequestsKt;", "POST"),
+             ("Leu/kanade/tachiyomi/network/RequestsKt;", "POST$default"):
             let urlStr = args.first?.asString ?? ""
             let headers = (args.count > 1 ? (args[1].asObject as? DexNativeObject)?.payload as? [String: String] : nil) ?? [:]
             return .object(DexNativeObject(className: "Lokhttp3/Request;", payload: HttpRequestData(url: URL(string: urlStr) ?? URL(string: "about:blank")!, method: "POST", headers: headers)))
 
         case ("Leu/kanade/tachiyomi/network/OkHttpExtensionsKt;", "await"),
-             ("Leu/kanade/tachiyomi/network/OkHttpExtensionsKt;", "awaitSuccess"):
+             ("Leu/kanade/tachiyomi/network/OkHttpExtensionsKt;", "await$default"),
+             ("Leu/kanade/tachiyomi/network/OkHttpExtensionsKt;", "awaitSuccess"),
+             ("Leu/kanade/tachiyomi/network/OkHttpExtensionsKt;", "awaitSuccess$default"):
             if let callObj = args.first?.asObject as? DexNativeObject,
                let call = callObj.payload as? OkHttpCallData
             {

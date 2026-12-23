@@ -147,8 +147,8 @@ public final class DexInterpreter: @unchecked Sendable {
     }
 
     private func recordCall(_ entry: String) {
-        if recentCalls.count >= 16 {
-            recentCalls.removeFirst(recentCalls.count - 15)
+        if recentCalls.count >= 32 {
+            recentCalls.removeFirst(recentCalls.count - 31)
         }
         recentCalls.append(entry)
     }
@@ -379,7 +379,7 @@ public final class DexInterpreter: @unchecked Sendable {
                 if let inst = val.asObject as? DexClassInstance, let code = inst.fields["code"]?.asInt {
                     msg += " (HTTP \(code))"
                 }
-                let trace = recentCalls.suffix(12).joined(separator: " → ")
+                let trace = recentCalls.suffix(20).joined(separator: " → ")
                 if !trace.isEmpty {
                     msg += " | Trace: \(trace)"
                 }
@@ -537,7 +537,8 @@ public final class DexInterpreter: @unchecked Sendable {
                 let objReg = (aa >> 4) & 0x0f
                 let fieldIdx = Int(try readInsn(pc + 1))
                 if let dex, fieldIdx < dex.fields.count, let inst = (try getReg(objReg)).asObject as? DexClassInstance {
-                    try setReg(dst, inst.fields[dex.fields[fieldIdx].name] ?? .int(0))
+                    let fallback: DexValue = (opcode == 0x54) ? .object(nil) : .int(0)
+                    try setReg(dst, inst.fields[dex.fields[fieldIdx].name] ?? fallback)
                 }
                 pc += 2
 
