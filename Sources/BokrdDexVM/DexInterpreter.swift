@@ -640,6 +640,22 @@ public final class DexInterpreter: @unchecked Sendable {
                                     useExactClass: isExact
                                 )
                             }
+                        } else if ref.className == "Lokhttp3/OkHttpClient;",
+                                  ref.name == "newCall",
+                                  let bridge = findBridge(for: ref.className),
+                                  let client = try? bridge.construct(className: ref.className, descriptor: "()V", args: [], interpreter: self)
+                        {
+                            let callArgs = Array(allArgs.dropFirst())
+                            let argDesc = callArgs.first?.asObject?.className.split(separator: "/").last.map { String($0).replacingOccurrences(of: ";", with: "") } ?? "nil"
+                            recordCall("[shim+] OkHttpClient.newCall(\(argDesc))")
+                            lastResult = try invokeMethod(
+                                className: ref.className,
+                                methodName: ref.name,
+                                descriptor: ref.descriptor,
+                                receiver: client,
+                                args: callArgs,
+                                useExactClass: false
+                            )
                         } else {
                             let shortCls = ref.className.split(separator: "/").last.map { String($0).replacingOccurrences(of: ";", with: "") } ?? ref.className
                             recordCall("[null] \(shortCls).\(ref.name)")
@@ -684,6 +700,22 @@ public final class DexInterpreter: @unchecked Sendable {
                                     useExactClass: isExact
                                 )
                             }
+                        } else if ref.className == "Lokhttp3/OkHttpClient;",
+                                  ref.name == "newCall",
+                                  let bridge = findBridge(for: ref.className),
+                                  let client = try? bridge.construct(className: ref.className, descriptor: "()V", args: [], interpreter: self)
+                        {
+                            let callArgs = Array(allArgs.dropFirst())
+                            let argDesc = callArgs.first?.asObject?.className.split(separator: "/").last.map { String($0).replacingOccurrences(of: ";", with: "") } ?? "nil"
+                            recordCall("[shim+] OkHttpClient.newCall(\(argDesc))")
+                            lastResult = try invokeMethod(
+                                className: ref.className,
+                                methodName: ref.name,
+                                descriptor: ref.descriptor,
+                                receiver: client,
+                                args: callArgs,
+                                useExactClass: false
+                            )
                         } else {
                             let shortCls = ref.className.split(separator: "/").last.map { String($0).replacingOccurrences(of: ";", with: "") } ?? ref.className
                             recordCall("[null] \(shortCls).\(ref.name)")
