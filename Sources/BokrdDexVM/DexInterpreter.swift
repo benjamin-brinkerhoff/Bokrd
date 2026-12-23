@@ -538,7 +538,9 @@ public final class DexInterpreter: @unchecked Sendable {
                 let fieldIdx = Int(try readInsn(pc + 1))
                 if let dex, fieldIdx < dex.fields.count, let inst = (try getReg(objReg)).asObject as? DexClassInstance {
                     let field = dex.fields[fieldIdx]
-                    if let existing = inst.fields[field.name] {
+                    if let existing = inst.fields[field.name],
+                       !(opcode == 0x54 && field.typeDescriptor == "Lokhttp3/OkHttpClient;" && existing.asObject == nil)
+                    {
                         try setReg(dst, existing)
                     } else if opcode == 0x54,
                               field.typeDescriptor == "Lokhttp3/OkHttpClient;",
@@ -568,7 +570,9 @@ public final class DexInterpreter: @unchecked Sendable {
                 if let dex, fieldIdx < dex.fields.count {
                     let ref = dex.fields[fieldIdx]
                     let key = "\(ref.className).\(ref.name)"
-                    if let cached = staticFields[key] {
+                    if let cached = staticFields[key],
+                       !(opcode == 0x62 && ref.typeDescriptor == "Lokhttp3/OkHttpClient;" && cached.asObject == nil)
+                    {
                         try setReg(aa, cached)
                     } else if let bridge = findBridge(for: ref.className),
                               let val = try bridge.getStaticField(className: ref.className, fieldName: ref.name, descriptor: ref.typeDescriptor)

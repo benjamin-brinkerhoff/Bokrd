@@ -39,7 +39,7 @@ struct SettingsView: View {
                     settingsLink("Advanced", subtitle: "Cookies, diagnostics & runtime", icon: "wrench.and.screwdriver.fill") {
                         AdvancedSettingsView()
                     }
-                    settingsLink("About", subtitle: "Bokrd v0.1.0 • Tadami Aurora Port", icon: "info.circle.fill") {
+                    settingsLink("About", subtitle: "Bokrd v\(bokrdAppVersion) • Tadami Aurora Port", icon: "info.circle.fill") {
                         AboutSettingsView()
                     }
                 }
@@ -195,11 +195,19 @@ struct AdvancedSettingsView: View {
     }
 }
 
+private var bokrdAppVersion: String {
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1"
+}
+
+private var bokrdBuildNumber: String {
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+}
+
 struct AboutSettingsView: View {
     var body: some View {
         Form {
             Section("Bokrd") {
-                LabeledContent("Version", value: "0.1.0 (dev)")
+                LabeledContent("Version", value: "\(bokrdAppVersion) (build \(bokrdBuildNumber))")
                 LabeledContent("UI Design", value: "Tadami Aurora (iOS Port)")
                 LabeledContent("License", value: "Apache 2.0")
             }

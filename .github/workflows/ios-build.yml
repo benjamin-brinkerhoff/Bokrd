@@ -27,6 +27,17 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Compute build version
+        id: version
+        run: |
+          BUILD_NUM="${{ github.run_number }}"
+          PATCH=$(( BUILD_NUM - 43 ))
+          if [ "$PATCH" -lt 1 ]; then PATCH=1; fi
+          APP_VERSION="0.1.${PATCH}"
+          echo "version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+          echo "Building Bokrd v${APP_VERSION} (build ${BUILD_NUM})"
+
       - name: Build unsigned iOS app
         run: |
           xcodebuild \
@@ -35,6 +46,8 @@ jobs:
             -sdk iphoneos \
             -configuration Release \
             -derivedDataPath build/DerivedData \
+            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.version.outputs.build }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -62,13 +75,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="latest-dev"
+          APP_VERSION="${{ steps.version.outputs.version }}"
+          BUILD_NUM="${{ steps.version.outputs.build }}"
+          TITLE="Bokrd Dev Build v${APP_VERSION} (build ${BUILD_NUM})"
+          NOTES="Direct unsigned IPA — **v${APP_VERSION}** (build ${BUILD_NUM}), commit \`${{ github.sha }}\` (no zip extraction required)."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" build/Bokrd-unsigned.ipa --clobber
-            gh release edit "$TAG" --notes "Direct unsigned IPA from commit \`${{ github.sha }}\` (no zip extraction required)."
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
           else
             gh release create "$TAG" build/Bokrd-unsigned.ipa \
               --target "${{ github.sha }}" \
               --prerelease \
-              --title "Bokrd Latest Dev Build" \
-              --notes "Direct unsigned IPA from commit \`${{ github.sha }}\` (no zip extraction required)."
+              --title "$TITLE" \
+              --notes "$NOTES"
           fi
