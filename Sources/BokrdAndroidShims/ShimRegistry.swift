@@ -298,13 +298,40 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
         case ("Lkotlin/collections/CollectionsKt;", "joinToString$default"),
              ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "joinToString$default"):
             let sep = (args.count > 1 ? args[1].asString : nil) ?? ", "
+            let transform = (args.count > 6) ? args[6].asObject : nil
             if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                if let transform {
+                    var rendered: [String] = []
+                    for elem in list {
+                        if let res = try? interpreter.invoke(
+                            target: transform,
+                            className: transform.className,
+                            methodName: "invoke",
+                            descriptor: "(Ljava/lang/Object;)Ljava/lang/Object;",
+                            args: [elem]
+                        ), let str = res.asString {
+                            rendered.append(str)
+                        } else if let fallback = elem.asString {
+                            rendered.append(fallback)
+                        }
+                    }
+                    return .string(rendered.joined(separator: sep))
+                }
                 return .string(list.compactMap { $0.asString }.joined(separator: sep))
             }
             if let strs = (args.first?.asObject as? DexNativeObject)?.payload as? [String] {
                 return .string(strs.joined(separator: sep))
             }
             return .string("")
+
+        case ("Lorg/jsoup/nodes/Entities;", "escape"):
+            let raw = args.first?.asString ?? ""
+            let escaped = raw
+                .replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+                .replacingOccurrences(of: "\"", with: "&quot;")
+            return .string(escaped)
 
         case ("Lkotlin/text/StringsKt;", "isBlank"),
              ("Lkotlin/text/StringsKt__StringsJVMKt;", "isBlank"):

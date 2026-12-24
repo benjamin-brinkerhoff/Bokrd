@@ -74,14 +74,16 @@ public struct NovelReaderView: View {
             isLoading = true
             defer { isLoading = false }
             do {
-                let resolvedId = try await container.ensureSourceLoaded(sourceId: item.sourceId, mediaType: item.mediaType)
                 let isNovelApk: Bool = {
-                    guard item.mediaType == .novel,
-                          let src = container.loadedNovelSources.first(where: { $0.id == item.sourceId }),
+                    guard let src = container.loadedNovelSources.first(where: { $0.id == item.sourceId }),
                           let ext = container.installedExtensions.first(where: { $0.packageName == src.pluginId })
                     else { return false }
                     return ext.localPath.lowercased().hasSuffix(".apk")
                 }()
+                let resolvedId = try await container.ensureSourceLoaded(
+                    sourceId: item.sourceId,
+                    mediaType: isNovelApk ? .novel : item.mediaType
+                )
                 if isNovelApk {
                     contentText = try await container.dexRuntime.novelChapterText(sourceId: resolvedId, chapter: chapter)
                 } else {
@@ -106,6 +108,13 @@ public struct NovelReaderView: View {
             .replacingOccurrences(of: "</p>", with: "\n\n", options: .caseInsensitive)
         return withBreaks
             .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

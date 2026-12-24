@@ -27,6 +27,13 @@ public struct TitleCardView: View {
         return sortAscending ? base : base.reversed()
     }
 
+    private var isNovelApkSource: Bool {
+        guard let src = container.loadedNovelSources.first(where: { $0.id == currentItem.sourceId }),
+              let ext = container.installedExtensions.first(where: { $0.packageName == src.pluginId })
+        else { return false }
+        return ext.localPath.lowercased().hasSuffix(".apk")
+    }
+
     public init(item: MediaItem) {
         self.item = item
         self._currentItem = State(initialValue: item)
@@ -228,10 +235,10 @@ public struct TitleCardView: View {
                                 ForEach(sortedChapters) { ch in
                                     HStack {
                                         NavigationLink {
-                                            if currentItem.mediaType == .manga {
-                                                MangaReaderView(item: currentItem, chapter: ch)
-                                            } else {
+                                            if currentItem.mediaType == .novel || isNovelApkSource {
                                                 NovelReaderView(item: currentItem, chapter: ch)
+                                            } else {
+                                                MangaReaderView(item: currentItem, chapter: ch)
                                             }
                                         } label: {
                                             VStack(alignment: .leading, spacing: 3) {
