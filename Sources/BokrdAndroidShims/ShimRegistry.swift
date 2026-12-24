@@ -716,33 +716,52 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             }
         }
 
-        // HashMap / LinkedHashMap
+        // HashMap / LinkedHashMap / ConcurrentHashMap
         if let native = target as? DexNativeObject, var map = native.payload as? [String: DexValue] {
+            let mapKey: (DexValue?) -> String? = { value in
+                guard let value else { return nil }
+                switch value {
+                case .int(let v): return "i:\(v)"
+                case .long(let v): return "l:\(v)"
+                case .float(let v): return "f:\(v)"
+                case .double(let v): return "d:\(v)"
+                case .object(let obj):
+                    guard let obj else { return nil }
+                    if let s = (obj as? DexNativeObject)?.payload as? String { return s }
+                    if let n = (obj as? DexNativeObject)?.payload as? NSNumber { return "n:\(n.stringValue)" }
+                    return "obj:\(ObjectIdentifier(obj).hashValue)"
+                case .void:
+                    return nil
+                }
+            }
             switch methodName {
             case "put":
-                if args.count >= 2, let key = args[0].asString {
+                if args.count >= 2, let key = mapKey(args[0]) {
                     map[key] = args[1]
                     native.payload = map
                     return args[1]
                 }
                 return .object(nil)
             case "putIfAbsent":
-                if args.count >= 2, let key = args[0].asString {
+                if args.count >= 2, let key = mapKey(args[0]) {
                     if let existing = map[key] { return existing }
                     map[key] = args[1]
                     native.payload = map
                 }
                 return .object(nil)
             case "remove":
-                if let key = args.first?.asString {
+                if let key = mapKey(args.first) {
                     let removed = map.removeValue(forKey: key)
                     native.payload = map
                     return removed ?? .object(nil)
                 }
                 return .object(nil)
             case "get":
-                if let key = args.first?.asString { return map[key] ?? .object(nil) }
+                if let key = mapKey(args.first) { return map[key] ?? .object(nil) }
                 return .object(nil)
+            case "containsKey":
+                if let key = mapKey(args.first) { return .bool(map[key] != nil) }
+                return .bool(false)
             case "size":
                 return .int(Int32(map.count))
             case "entrySet":
