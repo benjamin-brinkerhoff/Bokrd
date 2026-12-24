@@ -177,6 +177,9 @@ public enum OkHttpBridge {
                 return .int((comps?.scheme ?? "https").lowercased() == "https" ? 443 : 80)
             case "query":
                 return .string(comps?.query)
+            case "queryParameter":
+                let key = args.first?.asString ?? ""
+                return .string(comps?.queryItems?.first(where: { $0.name == key })?.value)
             default:
                 return nil
             }
@@ -218,6 +221,47 @@ public enum OkHttpBridge {
             switch methodName {
             case "build":
                 return .object(DexNativeObject(className: "Lokhttp3/CacheControl;", payload: "cache"))
+            default:
+                return .object(native)
+            }
+        }
+
+        if target.className == "Lokhttp3/CacheControl;" {
+            switch methodName {
+            case "maxAgeSeconds": return .int(-1)
+            case "toString": return .string("")
+            default: return .object(native)
+            }
+        }
+
+        if let headers = native.payload as? [String: String], target.className == "Lokhttp3/Headers;" {
+            switch methodName {
+            case "get":
+                let k = args.first?.asString ?? ""
+                return .string(headers[k] ?? headers.first { $0.key.caseInsensitiveCompare(k) == .orderedSame }?.value)
+            case "size":
+                return .int(Int32(headers.count))
+            case "newBuilder":
+                return .object(DexNativeObject(className: "Lokhttp3/Headers$Builder;", payload: headers))
+            case "iterator":
+                let pairs: [DexValue] = headers.map { k, v in
+                    let p = DexClassInstance(className: "Lkotlin/Pair;")
+                    p.fields["first"] = .string(k)
+                    p.fields["second"] = .string(v)
+                    return .object(p)
+                }
+                return .object(DexNativeObject(className: "Ljava/util/Iterator;", payload: DexListIterator(items: pairs)))
+            default:
+                return nil
+            }
+        }
+
+        if target.className == "Lokhttp3/Response$Builder;", let resp = native.payload as? HttpResponseData {
+            switch methodName {
+            case "header", "addHeader", "removeHeader", "request", "code", "message", "body":
+                return .object(native)
+            case "build":
+                return .object(DexNativeObject(className: "Lokhttp3/Response;", payload: resp))
             default:
                 return .object(native)
             }

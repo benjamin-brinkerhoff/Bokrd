@@ -52,7 +52,7 @@ public struct NovelReaderView: View {
                         .padding(.top, 80)
                         .frame(maxWidth: .infinity)
                 } else {
-                    VStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .leading, spacing: 14) {
                         if let prev = previousChapter {
                             Button {
                                 Task { await switchToChapter(prev, scrollProxy: proxy) }
@@ -112,6 +112,7 @@ public struct NovelReaderView: View {
                                 .padding(14)
                                 .auroraGlassCard(cornerRadius: 14)
                             }
+                            .id("next-\(currentChapter.id)")
                             .padding(.top, 18)
                             .padding(.bottom, 120)
                             .onAppear {

@@ -138,6 +138,12 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             return inst
         case "Lkotlin/text/Regex;":
             return DexNativeObject(className: className, payload: args.first?.asString ?? "")
+        case "Ljava/net/URI;":
+            return DexNativeObject(className: className, payload: args.first?.asString ?? "")
+        case "Lokhttp3/CompressionInterceptor;":
+            return DexClassInstance(className: className)
+        case "Lkotlinx/serialization/json/JsonObjectBuilder;":
+            return DexNativeObject(className: className, payload: [String: Any]())
         case "Lkotlin/Triple;":
             let inst = DexClassInstance(className: className)
             if args.count >= 1 { inst.fields["first"] = args[0] }
@@ -751,6 +757,114 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             let baseUri = args.count > 1 ? (args[1].asString ?? "") : ""
             return try JsoupBridge.parse(html: html, baseUri: baseUri)
 
+        case ("Lorg/jsoup/Jsoup;", "parseBodyFragment"):
+            let html = args.first?.asString ?? ""
+            let baseUri = args.count > 1 ? (args[1].asString ?? "") : ""
+            return try JsoupBridge.parseBodyFragment(html: html, baseUri: baseUri)
+
+        case ("Lkotlinx/serialization/json/JsonKt;", "Json$default"):
+            return .object(DexNativeObject(className: "Lkotlinx/serialization/json/Json;", payload: "Json"))
+
+        case ("Lkotlinx/serialization/json/JsonElementKt;", "JsonPrimitive"):
+            if let first = args.first {
+                if let s = first.asString {
+                    return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonPrimitive;", payload: s))
+                }
+                if case .int(let v) = first {
+                    return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonPrimitive;", payload: NSNumber(value: v)))
+                }
+                if case .long(let v) = first {
+                    return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonPrimitive;", payload: NSNumber(value: v)))
+                }
+            }
+            return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonPrimitive;", payload: ""))
+
+        case ("Lkotlinx/coroutines/Dispatchers;", "getIO"),
+             ("Lkotlinx/coroutines/Dispatchers;", "getDefault"),
+             ("Lkotlinx/coroutines/Dispatchers;", "getMain"):
+            return .object(DexNativeObject(className: "Lkotlinx/coroutines/CoroutineDispatcher;", payload: methodName))
+
+        case ("Ljava/time/ZoneId;", "systemDefault"):
+            return .object(DexNativeObject(className: "Ljava/time/ZoneId;", payload: TimeZone.current.identifier))
+
+        case ("Lkotlin/collections/CollectionsKt;", "toList"),
+             ("Lkotlin/collections/CollectionsKt;", "toMutableList"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "toList"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "toMutableList"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: list))
+            }
+            if let strs = (args.first?.asObject as? DexNativeObject)?.payload as? [String] {
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: strs.map { DexValue.string($0) }))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "asReversed"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "asReversed"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: Array(list.reversed())))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "drop"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "drop"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue], args.count > 1 {
+                let n = max(0, Int(args[1].asInt))
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: Array(list.dropFirst(n))))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "take"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "take"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue], args.count > 1 {
+                let n = max(0, Int(args[1].asInt))
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: Array(list.prefix(n))))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "getLastIndex"),
+             ("Lkotlin/collections/CollectionsKt__CollectionsKt;", "getLastIndex"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return .int(Int32(list.count - 1))
+            }
+            return .int(-1)
+
+        case ("Lkotlin/collections/CollectionsKt;", "maxOrNull"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "maxOrNull"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return list.max(by: { $0.asDouble < $1.asDouble }) ?? .object(nil)
+            }
+            return .object(nil)
+
+        case ("Lkotlin/collections/MapsKt;", "mapOf"),
+             ("Lkotlin/collections/MapsKt__MapsKt;", "mapOf"):
+            var map: [String: DexValue] = [:]
+            let pairs = (args.first?.asObject as? DexArrayObject)?.elements ?? args
+            for pVal in pairs {
+                if let pair = pVal.asObject as? DexClassInstance,
+                   let k = pair.fields["first"]?.asString,
+                   let v = pair.fields["second"]
+                {
+                    map[k] = v
+                }
+            }
+            return .object(DexNativeObject(className: "Ljava/util/LinkedHashMap;", payload: map))
+
+        case ("Lkotlin/text/StringsKt;", "endsWith$default"),
+             ("Lkotlin/text/StringsKt;", "endsWith"),
+             ("Lkotlin/text/StringsKt__StringsJVMKt;", "endsWith$default"),
+             ("Lkotlin/text/StringsKt__StringsJVMKt;", "endsWith"):
+            let s = args.first?.asString ?? ""
+            let suffix = args.count > 1 ? (args[1].asString ?? "") : ""
+            let ignoreCase = args.count > 2 ? args[2].asBool : false
+            return .bool(ignoreCase ? s.lowercased().hasSuffix(suffix.lowercased()) : s.hasSuffix(suffix))
+
+        case ("Lkotlin/text/StringsKt;", "lines"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "lines"):
+            let s = args.first?.asString ?? ""
+            let parts = s.components(separatedBy: .newlines).map { DexValue.string($0) }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: parts))
+
         case ("Lcom/google/gson/JsonParser;", "parseString"):
             let raw = args.first?.asString ?? "{}"
             let obj = try JSONSerialization.jsonObject(with: Data(raw.utf8))
@@ -1281,9 +1395,90 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 return cont.fields["result"] ?? .object(nil)
             case "isActive":
                 return .bool(true)
+            case "isCancelled":
+                return .bool(false)
             default:
                 return .void
             }
+        }
+
+        // java.net.URI
+        if let native = target as? DexNativeObject,
+           target.className == "Ljava/net/URI;",
+           let raw = native.payload as? String
+        {
+            let comps = URLComponents(string: raw)
+            switch methodName {
+            case "getPath": return .string(comps?.path ?? "")
+            case "getQuery": return .string(comps?.query)
+            case "getFragment": return .string(comps?.fragment)
+            case "getHost": return .string(comps?.host)
+            case "getScheme": return .string(comps?.scheme)
+            case "toString": return .string(raw)
+            default: break
+            }
+        }
+
+        // java.time.Instant
+        if let native = target as? DexNativeObject,
+           target.className == "Ljava/time/Instant;",
+           methodName == "toEpochMilli"
+        {
+            if let date = native.payload as? Date {
+                return .long(Int64(date.timeIntervalSince1970 * 1000))
+            }
+            if let ms = native.payload as? Int64 {
+                return .long(ms)
+            }
+            return .long(0)
+        }
+
+        // kotlinx.serialization.json.Json.decodeFromString / decodeFromJsonElement / getSerializersModule
+        if target.className.hasPrefix("Lkotlinx/serialization/json/Json") {
+            if methodName == "getSerializersModule" {
+                return .object(DexNativeObject(className: "Lkotlinx/serialization/modules/SerializersModule;", payload: "module"))
+            }
+            if methodName == "decodeFromString", args.count >= 2,
+               let strategy = args[0].asObject,
+               let jsonStr = args[1].asString,
+               let data = jsonStr.data(using: .utf8)
+            {
+                return try KotlinxSerializationBridge.decodeFromJSONData(data, strategy: strategy, interpreter: interpreter)
+            }
+            if methodName == "decodeFromJsonElement", args.count >= 2,
+               let strategy = args[0].asObject,
+               let elemObj = args[1].asObject as? DexNativeObject
+            {
+                return try KotlinxSerializationBridge.decodeValue(raw: elemObj.payload, strategy: strategy, interpreter: interpreter)
+            }
+        }
+
+        // kotlinx.serialization.json.JsonPrimitive.isString
+        if let native = target as? DexNativeObject,
+           target.className == "Lkotlinx/serialization/json/JsonPrimitive;",
+           methodName == "isString"
+        {
+            return .bool(native.payload is String)
+        }
+
+        // kotlinx.serialization.json.JsonBuilder
+        if target.className == "Lkotlinx/serialization/json/JsonBuilder;" {
+            return .void
+        }
+
+        // kotlin.text.Regex.matches
+        if let native = target as? DexNativeObject,
+           target.className == "Lkotlin/text/Regex;",
+           let pattern = native.payload as? String,
+           methodName == "matches",
+           let input = args.first?.asString
+        {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { return .bool(false) }
+            let range = NSRange(input.startIndex..., in: input)
+            if let match = regex.firstMatch(in: input, range: range) {
+                return .bool(match.range.location == 0 && match.range.length == range.length)
+            }
+            return .bool(false)
         }
 
         // Generic SManga/SChapter/Page getter/setter fallback on DexClassInstance
