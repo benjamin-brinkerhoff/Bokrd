@@ -78,41 +78,55 @@ jobs:
           set -euo pipefail
           cd "$WORK_DIR/mobile"
           SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
-          FFI_ROOT="$(find "$WORK_DIR/libffi" -maxdepth 3 -name 'ffi.h' -exec dirname {} \; | head -n 1)"
-          FFI_INC="$(dirname "$FFI_ROOT")"
-          if [ ! -d "$FFI_ROOT" ]; then
+          MAC_SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
+          FFI_ROOT="$(find "$WORK_DIR/libffi" -maxdepth 4 -name 'ffi.h' -exec dirname {} \; | head -n 1)"
+          if [ -z "$FFI_ROOT" ] || [ ! -d "$FFI_ROOT" ]; then
             echo "Could not locate libffi headers" >&2
             exit 1
           fi
           FFI_LIB="$(find "$WORK_DIR/libffi" -name 'libffi.a' -exec dirname {} \; | head -n 1)"
+          if [ -z "$FFI_LIB" ] || [ ! -d "$FFI_LIB" ]; then
+            echo "Could not locate libffi.a" >&2
+            exit 1
+          fi
+          TARGET_FLAGS="-target arm64-apple-ios17.0 -miphoneos-version-min=17.0"
           bash configure \
+            --with-jobs=4 \
             --with-conf-name=ios-aarch64-zero-release \
-            --openjdk-target=aarch64-macos-ios \
-            --with-jvm-variants=zero \
-            --with-debug-level=release \
-            --enable-static-build=yes \
-            --enable-headless-only \
             --disable-warnings-as-errors \
-            --disable-precompiled-headers \
             --with-boot-jdk="$BOOT_JDK" \
+            --with-build-jdk="$BOOT_JDK" \
+            --openjdk-target=aarch64-macos-ios \
             --with-sysroot="$SDK_PATH" \
             --with-libffi-include="$FFI_ROOT" \
             --with-libffi-lib="$FFI_LIB" \
-            --with-extra-cflags="-arch arm64 -miphoneos-version-min=17.0 -fembed-bitcode=off" \
-            --with-extra-cxxflags="-arch arm64 -miphoneos-version-min=17.0 -fembed-bitcode=off"
-          make CONF=ios-aarch64-zero-release static-libs-image jdk-image
+            --with-extra-cflags="$TARGET_FLAGS" \
+            --with-extra-cxxflags="$TARGET_FLAGS" \
+            --with-extra-ldflags="$TARGET_FLAGS" \
+            --with-cups-include="$MAC_SDK_PATH/usr/include"
+          make LOG=info CONF=ios-aarch64-zero-release static-libs-image
 
-      - name: Package static libraries and compact modules image
+      - name: Package static libraries and headers
         run: |
           set -euo pipefail
           OUT="$WORK_DIR/dist"
           rm -rf "$OUT"
-          mkdir -p "$OUT/lib" "$OUT/include" "$OUT/modules"
-          BUILD_ROOT="$WORK_DIR/mobile/build/ios-aarch64-zero-release/images"
-          cp -R "$BUILD_ROOT/static-libs/lib/"*.a "$OUT/lib/"
-          cp -R "$BUILD_ROOT/jdk/include/"* "$OUT/include/"
-          if [ -f "$BUILD_ROOT/jdk/lib/modules" ]; then
-            cp "$BUILD_ROOT/jdk/lib/modules" "$OUT/modules/modules"
+          mkdir -p "$OUT/lib" "$OUT/include"
+          BUILD_DIR="$WORK_DIR/mobile/build/ios-aarch64-zero-release"
+          LIB_DIR="$BUILD_DIR/images/static-libs/lib"
+          FFI_A="$(find "$WORK_DIR/libffi" -name 'libffi.a' | head -n 1)"
+          libtool -static -o "$OUT/lib/libbokrd-jvm.a" \
+            "$LIB_DIR/zero/libjvm.a" \
+            "$FFI_A" \
+            "$LIB_DIR/libverify.a" \
+            "$LIB_DIR/libjava.a" \
+            "$LIB_DIR/libzip.a" \
+            "$LIB_DIR/libnet.a" \
+            "$LIB_DIR/libnio.a" \
+            "$LIB_DIR/libjimage.a"
+          cp -R "$BUILD_DIR/jdk/include/"* "$OUT/include/"
+          if [ -d "$BUILD_DIR/jdk/include/ios" ]; then
+            cp -R "$BUILD_DIR/jdk/include/ios/"* "$OUT/include/"
           fi
           tar -czf "$WORK_DIR/openjdk-mobile-ios-arm64-zero.tar.gz" -C "$OUT" .
           ls -lh "$WORK_DIR/openjdk-mobile-ios-arm64-zero.tar.gz"
