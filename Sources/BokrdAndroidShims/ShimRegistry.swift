@@ -449,11 +449,108 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             }
             return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: parts.map { DexValue.string($0) }))
 
+        case ("Lkotlin/text/StringsKt;", "contains$default"),
+             ("Lkotlin/text/StringsKt;", "contains"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "contains$default"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "contains"):
+            let s = args.first?.asString ?? ""
+            let sub = args.count > 1 ? (args[1].asString ?? "") : ""
+            let ignoreCase = args.count > 2 ? args[2].asBool : false
+            if ignoreCase { return .bool(s.lowercased().contains(sub.lowercased())) }
+            return .bool(s.contains(sub))
+
+        case ("Lkotlin/text/StringsKt;", "equals"),
+             ("Lkotlin/text/StringsKt__StringsJVMKt;", "equals"):
+            let a = args.first?.asString
+            let b = args.count > 1 ? args[1].asString : nil
+            let ignoreCase = args.count > 2 ? args[2].asBool : false
+            guard let a, let b else { return .bool(a == b) }
+            return .bool(ignoreCase ? (a.caseInsensitiveCompare(b) == .orderedSame) : (a == b))
+
+        case ("Lkotlin/text/StringsKt;", "indexOf$default"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "indexOf$default"):
+            let s = args.first?.asString ?? ""
+            let sub = args.count > 1 ? (args[1].asString ?? "") : ""
+            guard let range = s.range(of: sub) else { return .int(-1) }
+            return .int(Int32(s.distance(from: s.startIndex, to: range.lowerBound)))
+
+        case ("Lkotlin/text/StringsKt;", "removeSuffix"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "removeSuffix"):
+            let s = args.first?.asString ?? ""
+            let suffix = args.count > 1 ? (args[1].asString ?? "") : ""
+            if !suffix.isEmpty, s.hasSuffix(suffix) {
+                return .string(String(s.dropLast(suffix.count)))
+            }
+            return .string(s)
+
+        case ("Lkotlin/text/StringsKt;", "replace$default"),
+             ("Lkotlin/text/StringsKt__StringsJVMKt;", "replace$default"):
+            let s = args.first?.asString ?? ""
+            let old = args.count > 1 ? (args[1].asString ?? "") : ""
+            let new = args.count > 2 ? (args[2].asString ?? "") : ""
+            let ignoreCase = args.count > 3 ? args[3].asBool : false
+            return .string(s.replacingOccurrences(of: old, with: new, options: ignoreCase ? .caseInsensitive : []))
+
+        case ("Lkotlin/text/StringsKt;", "toIntOrNull"),
+             ("Lkotlin/text/StringsKt__StringNumberConversionsKt;", "toIntOrNull"):
+            guard let s = args.first?.asString?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let val = Int32(s) else { return .object(nil) }
+            return .object(DexNativeObject(className: "Ljava/lang/Integer;", payload: NSNumber(value: val)))
+
+        case ("Lkotlin/text/StringsKt;", "toLongOrNull"),
+             ("Lkotlin/text/StringsKt__StringNumberConversionsKt;", "toLongOrNull"):
+            guard let s = args.first?.asString?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let val = Int64(s) else { return .object(nil) }
+            return .object(DexNativeObject(className: "Ljava/lang/Long;", payload: NSNumber(value: val)))
+
+        case ("Lkotlin/text/StringsKt;", "trimStart"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "trimStart"):
+            let s = args.first?.asString ?? ""
+            if let firstNonWS = s.firstIndex(where: { !$0.isWhitespace }) {
+                return .string(String(s[firstNonWS...]))
+            }
+            return .string("")
+
         case ("Lkotlinx/serialization/json/JsonElementKt;", "getJsonPrimitive"):
             guard let obj = args.first?.asObject as? DexNativeObject else {
                 return args.first ?? .object(nil)
             }
             return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonPrimitive;", payload: obj.payload))
+
+        case ("Lkotlinx/serialization/json/JsonElementKt;", "getJsonObject"):
+            guard let obj = args.first?.asObject as? DexNativeObject else { return .object(nil) }
+            return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonObject;", payload: obj.payload))
+
+        case ("Lkotlinx/serialization/json/JsonElementKt;", "getJsonArray"):
+            guard let obj = args.first?.asObject as? DexNativeObject else { return .object(nil) }
+            return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonArray;", payload: obj.payload))
+
+        case ("Lkotlinx/serialization/json/JsonElementKt;", "getContentOrNull"):
+            guard let obj = args.first?.asObject as? DexNativeObject else { return .object(nil) }
+            if let s = obj.payload as? String { return .string(s) }
+            if let n = obj.payload as? NSNumber { return .string(n.stringValue) }
+            return .object(nil)
+
+        case ("Lkotlinx/serialization/json/JsonElementKt;", "getIntOrNull"):
+            guard let obj = args.first?.asObject as? DexNativeObject else { return .object(nil) }
+            if let n = obj.payload as? NSNumber {
+                return .object(DexNativeObject(className: "Ljava/lang/Integer;", payload: NSNumber(value: n.int32Value)))
+            }
+            if let s = obj.payload as? String, let val = Int32(s) {
+                return .object(DexNativeObject(className: "Ljava/lang/Integer;", payload: NSNumber(value: val)))
+            }
+            return .object(nil)
+
+        case ("Lkotlinx/serialization/json/JsonElementKt;", "getBooleanOrNull"):
+            guard let obj = args.first?.asObject as? DexNativeObject else { return .object(nil) }
+            if let n = obj.payload as? NSNumber {
+                return .object(DexNativeObject(className: "Ljava/lang/Boolean;", payload: NSNumber(value: n.boolValue)))
+            }
+            if let s = obj.payload as? String {
+                if s.lowercased() == "true" { return .object(DexNativeObject(className: "Ljava/lang/Boolean;", payload: NSNumber(value: true))) }
+                if s.lowercased() == "false" { return .object(DexNativeObject(className: "Ljava/lang/Boolean;", payload: NSNumber(value: false))) }
+            }
+            return .object(nil)
 
         case ("Lkotlinx/serialization/json/JsonElementKt;", "getLongOrNull"):
             guard let obj = args.first?.asObject as? DexNativeObject else {
@@ -867,22 +964,91 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             return .string("")
         }
 
+        // kotlinx.serialization.json.Json.parseToJsonElement
+        if target.className.hasPrefix("Lkotlinx/serialization/json/Json"),
+           methodName == "parseToJsonElement",
+           let rawStr = args.first?.asString,
+           let data = rawStr.data(using: .utf8),
+           let parsed = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        {
+            if parsed is [String: Any] {
+                return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonObject;", payload: parsed))
+            }
+            if parsed is [Any] {
+                return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonArray;", payload: parsed))
+            }
+            return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonPrimitive;", payload: parsed))
+        }
+
+        // kotlinx.serialization.json.JsonArray.iterator()
+        if let native = target as? DexNativeObject,
+           target.className == "Lkotlinx/serialization/json/JsonArray;",
+           let arr = native.payload as? [Any],
+           methodName == "iterator"
+        {
+            let wrapped: [DexValue] = arr.map { elem in
+                if elem is [String: Any] {
+                    return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonObject;", payload: elem))
+                }
+                if elem is [Any] {
+                    return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonArray;", payload: elem))
+                }
+                return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonPrimitive;", payload: elem))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/Iterator;", payload: DexListIterator(items: wrapped)))
+        }
+
+        // kotlin.text.MatchResult.getGroupValues()
+        if let native = target as? DexNativeObject,
+           target.className == "Lkotlin/text/MatchResult;",
+           let groups = native.payload as? [String],
+           methodName == "getGroupValues"
+        {
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: groups.map { DexValue.string($0) }))
+        }
+
         // kotlin.text.Regex
         if let native = target as? DexNativeObject,
            target.className == "Lkotlin/text/Regex;",
-           let pattern = native.payload as? String,
-           methodName == "replaceFirst",
-           args.count >= 2,
-           let input = args[0].asString,
-           let replacement = args[1].asString
+           let pattern = native.payload as? String
         {
-            if let regex = try? NSRegularExpression(pattern: pattern),
-               let match = regex.firstMatch(in: input, range: NSRange(input.startIndex..., in: input))
+            if methodName == "replaceFirst",
+               args.count >= 2,
+               let input = args[0].asString,
+               let replacement = args[1].asString
             {
-                let result = regex.stringByReplacingMatches(in: input, range: match.range, withTemplate: replacement)
-                return .string(result)
+                if let regex = try? NSRegularExpression(pattern: pattern),
+                   let match = regex.firstMatch(in: input, range: NSRange(input.startIndex..., in: input))
+                {
+                    return .string(regex.stringByReplacingMatches(in: input, range: match.range, withTemplate: replacement))
+                }
+                return .string(input)
             }
-            return .string(input)
+            if methodName == "replace",
+               args.count >= 2,
+               let input = args[0].asString,
+               let replacement = args[1].asString
+            {
+                if let regex = try? NSRegularExpression(pattern: pattern) {
+                    return .string(regex.stringByReplacingMatches(in: input, range: NSRange(input.startIndex..., in: input), withTemplate: replacement))
+                }
+                return .string(input)
+            }
+            if methodName == "containsMatchIn", let input = args.first?.asString {
+                guard let regex = try? NSRegularExpression(pattern: pattern) else { return .bool(false) }
+                return .bool(regex.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)) != nil)
+            }
+            if (methodName == "find" || methodName == "find$default"), let input = args.first?.asString {
+                guard let regex = try? NSRegularExpression(pattern: pattern),
+                      let match = regex.firstMatch(in: input, range: NSRange(input.startIndex..., in: input))
+                else { return .object(nil) }
+                let nsInput = input as NSString
+                let groups = (0..<match.numberOfRanges).map { idx -> String in
+                    let r = match.range(at: idx)
+                    return r.location != NSNotFound ? nsInput.substring(with: r) : ""
+                }
+                return .object(DexNativeObject(className: "Lkotlin/text/MatchResult;", payload: groups))
+            }
         }
 
         // JSONObject / JSONArray / Gson

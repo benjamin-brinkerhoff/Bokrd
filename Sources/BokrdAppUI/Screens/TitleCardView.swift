@@ -17,14 +17,46 @@ public struct TitleCardView: View {
     @State private var copiedTrace: Bool = false
     @State private var sortAscending: Bool = true
 
-    private var sortedChapters: [Chapter] {
-        let base = chapters.sorted { a, b in
+    private var ascendingChapters: [Chapter] {
+        chapters.sorted { a, b in
             if a.chapterNumber >= 0 && b.chapterNumber >= 0 && a.chapterNumber != b.chapterNumber {
                 return a.chapterNumber < b.chapterNumber
             }
             return a.name.localizedStandardCompare(b.name) == .orderedAscending
         }
-        return sortAscending ? base : base.reversed()
+    }
+
+    private var sortedChapters: [Chapter] {
+        sortAscending ? ascendingChapters : ascendingChapters.reversed()
+    }
+
+    private var resumeTargetChapter: (chapter: Chapter, label: String)? {
+        let ordered = ascendingChapters
+        guard let first = ordered.first else { return nil }
+        if let latestHistory = container.history
+            .filter({ $0.mediaItemId == currentItem.id })
+            .max(by: { $0.readAt < $1.readAt }),
+           let matched = ordered.first(where: { $0.id == latestHistory.chapterId })
+        {
+            if matched.chapterNumber >= 0 {
+                let numStr = matched.chapterNumber.truncatingRemainder(dividingBy: 1) == 0
+                    ? String(Int(matched.chapterNumber))
+                    : String(format: "%.1f", matched.chapterNumber)
+                return (matched, "Resume · Ch. \(numStr)")
+            }
+            return (matched, "Resume")
+        }
+        if let lastReadIdx = ordered.lastIndex(where: { $0.read }) {
+            let target = (lastReadIdx + 1 < ordered.count) ? ordered[lastReadIdx + 1] : ordered[lastReadIdx]
+            if target.chapterNumber >= 0 {
+                let numStr = target.chapterNumber.truncatingRemainder(dividingBy: 1) == 0
+                    ? String(Int(target.chapterNumber))
+                    : String(format: "%.1f", target.chapterNumber)
+                return (target, "Resume · Ch. \(numStr)")
+            }
+            return (target, "Resume")
+        }
+        return (first, "Start")
     }
 
     private var isNovelApkSource: Bool {
@@ -104,16 +136,16 @@ public struct TitleCardView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 18) {
-                        // Wide glossy sky-blue primary action pill
-                        if let first = sortedChapters.first {
+                        // Wide glossy sky-blue primary action pill (Start / Resume)
+                        if let target = resumeTargetChapter {
                             NavigationLink {
                                 if currentItem.mediaType == .novel || isNovelApkSource {
-                                    NovelReaderView(item: currentItem, chapter: first, allChapters: sortedChapters)
+                                    NovelReaderView(item: currentItem, chapter: target.chapter, allChapters: ascendingChapters)
                                 } else {
-                                    MangaReaderView(item: currentItem, chapter: first)
+                                    MangaReaderView(item: currentItem, chapter: target.chapter)
                                 }
                             } label: {
-                                Label("Start", systemImage: "play.fill")
+                                Label(target.label, systemImage: "play.fill")
                                     .font(.headline)
                                     .foregroundStyle(.white)
                                     .frame(maxWidth: .infinity)

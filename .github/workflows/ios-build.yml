@@ -17,12 +17,25 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
+
+      - name: Cache SwiftPM and DerivedData
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build
+            build/DerivedData
+          key: bokrd-macos-${{ hashFiles('Package.swift', 'Package.resolved', 'project.yml') }}-${{ github.run_number }}
+          restore-keys: |
+            bokrd-macos-${{ hashFiles('Package.swift', 'Package.resolved', 'project.yml') }}-
+            bokrd-macos-
 
       - name: Run Swift package unit tests
         run: swift test
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Ensure XcodeGen is installed
+        run: command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -51,39 +64,48 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            clean build
+            build
 
       - name: Package and verify IPA
         run: |
-          rm -rf build/Payload build/Bokrd-unsigned.ipa
+          APP_VERSION="${{ steps.version.outputs.version }}"
+          IPA_NAME="Bokrd-v${APP_VERSION}-unsigned.ipa"
+          echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
+          rm -rf build/Payload "build/${IPA_NAME}"
           mkdir -p build/Payload
           cp -R build/DerivedData/Build/Products/Release-iphoneos/Bokrd.app build/Payload/
-          cd build && zip -q -r -y -X Bokrd-unsigned.ipa Payload
-          unzip -t Bokrd-unsigned.ipa
+          cd build && zip -q -r -y -X "${IPA_NAME}" Payload
+          unzip -t "${IPA_NAME}"
+        id: package
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: Bokrd-unsigned-ipa
-          path: build/Bokrd-unsigned.ipa
+          path: build/${{ steps.package.outputs.ipa_name }}
           compression-level: 6
           retention-days: 14
 
-      - name: Publish direct IPA pre-release
+      - name: Publish versioned IPA release
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="latest-dev"
           APP_VERSION="${{ steps.version.outputs.version }}"
           BUILD_NUM="${{ steps.version.outputs.build }}"
-          TITLE="Bokrd Dev Build v${APP_VERSION} (build ${BUILD_NUM})"
-          NOTES="Direct unsigned IPA — **v${APP_VERSION}** (build ${BUILD_NUM}), commit \`${{ github.sha }}\` (no zip extraction required)."
+          IPA_NAME="${{ steps.package.outputs.ipa_name }}"
+          TAG="v${APP_VERSION}"
+          TITLE="Bokrd v${APP_VERSION} (build ${BUILD_NUM})"
+          CHANGES="$(git log -n 5 --pretty=format:'- %s (%h)' HEAD)"
+          NOTES="Direct unsigned IPA — **v${APP_VERSION}** (build ${BUILD_NUM}), commit \`${{ github.sha }}\` (no zip extraction required).
+
+          ### What's Updated
+          ${CHANGES}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" build/Bokrd-unsigned.ipa --clobber
+            gh release upload "$TAG" "build/${IPA_NAME}" --clobber
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
           else
-            gh release create "$TAG" build/Bokrd-unsigned.ipa \
+            gh release create "$TAG" "build/${IPA_NAME}" \
               --target "${{ github.sha }}" \
               --prerelease \
               --title "$TITLE" \
