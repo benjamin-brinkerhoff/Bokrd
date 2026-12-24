@@ -490,12 +490,12 @@ public final class AppContainer: ObservableObject {
         do {
             if (try? libraryRepository.fetchMediaItem(id: item.id)) == nil {
                 var toSave = item
-                toSave.inLibrary = false
-                try libraryRepository.saveMediaItem(toSave)
+                toSave.favorite = false
+                try libraryRepository.upsertMediaItem(toSave)
             }
             let existingChapters = (try? libraryRepository.fetchChapters(mediaItemId: item.id)) ?? []
             if !existingChapters.contains(where: { $0.id == chapter.id }) {
-                try libraryRepository.saveChapters([chapter], for: item.id)
+                try libraryRepository.upsertChapters([chapter])
             }
             try libraryRepository.updateChapterProgress(chapterId: chapter.id, lastPageRead: progress, read: completed || chapter.read)
             try libraryRepository.recordHistory(HistoryEntry(chapterId: chapter.id, mediaItemId: item.id, readAt: Date(), durationSeconds: durationSeconds))
