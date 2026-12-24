@@ -1636,9 +1636,16 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
 
         // Generic SManga/SChapter/Page getter/setter fallback on DexClassInstance
         if let inst = target as? DexClassInstance {
-            if methodName == "iterator", target.className == "Leu/kanade/tachiyomi/source/model/FilterList;" {
-                let iter = DexListIterator(items: [])
-                return .object(DexNativeObject(className: "Ljava/util/Iterator;", payload: iter))
+            if target.className == "Leu/kanade/tachiyomi/source/model/FilterList;" {
+                if methodName == "iterator" {
+                    let iter = DexListIterator(items: [])
+                    return .object(DexNativeObject(className: "Ljava/util/Iterator;", payload: iter))
+                }
+                if methodName == "isEmpty" { return .bool(true) }
+                if methodName == "size" { return .int(0) }
+                if methodName == "getList" {
+                    return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+                }
             }
             if methodName == "getNetwork" {
                 if let existing = inst.fields["network"], existing.asObject != nil {

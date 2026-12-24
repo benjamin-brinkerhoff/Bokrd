@@ -109,7 +109,8 @@ public struct GlobalSearchView: View {
         if selectedMedia == .manga {
             for src in container.loadedMangaSources {
                 do {
-                    let page = try await container.activeMangaRuntime.search(sourceId: src.id, query: trimmed, page: 1, filters: [])
+                    let resolvedId = try await container.ensureSourceLoaded(sourceId: src.id, mediaType: .manga)
+                    let page = try await container.activeMangaRuntime.search(sourceId: resolvedId, query: trimmed, page: 1, filters: [])
                     collected.append((src.name, page.items, nil))
                 } catch {
                     collected.append((src.name, [], error.localizedDescription))
@@ -118,8 +119,27 @@ public struct GlobalSearchView: View {
         } else {
             for src in container.loadedNovelSources {
                 do {
-                    let page = try await container.novelRuntime.search(sourceId: src.id, query: trimmed, page: 1)
-                    collected.append((src.name, page.items, nil))
+                    let resolvedId = try await container.ensureSourceLoaded(sourceId: src.id, mediaType: .novel)
+                    let isNovelApk: Bool = {
+                        guard let ext = container.installedExtensions.first(where: { $0.packageName == src.pluginId }) else {
+                            return false
+                        }
+                        return ext.localPath.lowercased().hasSuffix(".apk")
+                    }()
+                    if isNovelApk {
+                        let page = try await container.activeMangaRuntime.search(sourceId: resolvedId, query: trimmed, page: 1, filters: [])
+                        let normalized = page.items.map { raw -> MediaItem in
+                            var copy = raw
+                            copy.id = "\(src.id)::\(raw.url)"
+                            copy.sourceId = src.id
+                            copy.mediaType = .novel
+                            return copy
+                        }
+                        collected.append((src.name, normalized, nil))
+                    } else {
+                        let page = try await container.novelRuntime.search(sourceId: resolvedId, query: trimmed, page: 1)
+                        collected.append((src.name, page.items, nil))
+                    }
                 } catch {
                     collected.append((src.name, [], error.localizedDescription))
                 }

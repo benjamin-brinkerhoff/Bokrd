@@ -54,9 +54,13 @@ public struct SourceCatalogView: View {
                     selection: $mode
                 )
                 .padding(.horizontal, 16)
-                .onChange(of: mode) { _, _ in
+                .onChange(of: mode) { _, newMode in
                     page = 1
                     items = []
+                    errorMessage = nil
+                    if newMode == 2 && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        return
+                    }
                     Task { await load(reset: true) }
                 }
 
