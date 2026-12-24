@@ -95,7 +95,7 @@ public final class JvmExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
         if let artist = d["artist"] as? String, !artist.isEmpty { updated.artist = artist }
         if let desc = d["description"] as? String, !desc.isEmpty { updated.description = desc }
         if let genre = d["genre"] as? String, !genre.isEmpty {
-            updated.genres = genre.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            updated.genre = genre.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         }
         return updated
     }
@@ -172,7 +172,7 @@ public final class JvmExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
                 author: (author?.isEmpty == true) ? nil : author,
                 artist: (artist?.isEmpty == true) ? nil : artist,
                 description: (desc?.isEmpty == true) ? nil : desc,
-                genres: genre.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) },
+                genre: genre.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) },
                 thumbnailUrl: (thumb?.isEmpty == true) ? nil : thumb
             )
         }
