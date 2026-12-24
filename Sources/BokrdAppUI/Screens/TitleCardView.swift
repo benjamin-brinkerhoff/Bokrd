@@ -105,12 +105,12 @@ public struct TitleCardView: View {
 
                     VStack(alignment: .leading, spacing: 18) {
                         // Wide glossy sky-blue primary action pill
-                        if let first = chapters.last {
+                        if let first = sortedChapters.first {
                             NavigationLink {
-                                if currentItem.mediaType == .manga {
-                                    MangaReaderView(item: currentItem, chapter: first)
-                                } else {
+                                if currentItem.mediaType == .novel || isNovelApkSource {
                                     NovelReaderView(item: currentItem, chapter: first)
+                                } else {
+                                    MangaReaderView(item: currentItem, chapter: first)
                                 }
                             } label: {
                                 Label("Start", systemImage: "play.fill")
@@ -302,7 +302,10 @@ public struct TitleCardView: View {
             }()
 
             if currentItem.mediaType == .manga || isNovelApk {
-                if let updated = try? await container.activeMangaRuntime.details(sourceId: resolvedId, item: currentItem) {
+                if var updated = try? await container.activeMangaRuntime.details(sourceId: resolvedId, item: currentItem) {
+                    updated.id = currentItem.id
+                    updated.sourceId = currentItem.sourceId
+                    updated.mediaType = currentItem.mediaType
                     currentItem = updated
                 }
                 let fetched = try await container.activeMangaRuntime.chapters(sourceId: resolvedId, item: currentItem)

@@ -253,10 +253,23 @@ public struct SourceCatalogView: View {
                 }
             }
 
-            if reset {
-                items = result.items
+            let normalizedItems: [MediaItem]
+            if isNovelApk {
+                normalizedItems = result.items.map { raw in
+                    var copy = raw
+                    copy.id = "\(sourceId)::\(raw.url)"
+                    copy.sourceId = sourceId
+                    copy.mediaType = .novel
+                    return copy
+                }
             } else {
-                items.append(contentsOf: result.items)
+                normalizedItems = result.items
+            }
+
+            if reset {
+                items = normalizedItems
+            } else {
+                items.append(contentsOf: normalizedItems)
             }
             hasNextPage = result.hasNextPage
             errorMessage = nil
