@@ -13,6 +13,8 @@ public struct NovelReaderView: View {
     @State private var currentText: String = ""
     @State private var currentError: String?
     @State private var isLoading = false
+    @State private var isAdvancing = false
+    @State private var autoAdvanceArmed = false
     @State private var preloadedChapterId: String?
     @State private var preloadedText: String?
     @State private var showAppearanceSheet = false
@@ -90,7 +92,7 @@ public struct NovelReaderView: View {
                             } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("Next Chapter")
+                                        Text(isAdvancing ? "Loading Next Chapter..." : "Scroll or Tap for Next Chapter")
                                             .font(.caption2)
                                             .foregroundStyle(foregroundColor.opacity(0.65))
                                         Text(next.name)
@@ -99,15 +101,28 @@ public struct NovelReaderView: View {
                                             .lineLimit(1)
                                     }
                                     Spacer()
-                                    Image(systemName: preloadedChapterId == next.id ? "bolt.fill" : "chevron.down")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(AuroraTheme.accentSecondary)
+                                    if isAdvancing {
+                                        ProgressView()
+                                    } else {
+                                        Image(systemName: preloadedChapterId == next.id ? "bolt.fill" : "chevron.down")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(AuroraTheme.accentSecondary)
+                                    }
                                 }
                                 .padding(14)
                                 .auroraGlassCard(cornerRadius: 14)
                             }
                             .padding(.top, 18)
                             .padding(.bottom, 120)
+                            .onAppear {
+                                guard autoAdvanceArmed, !isLoading, !isAdvancing else { return }
+                                isAdvancing = true
+                                Task {
+                                    try? await Task.sleep(nanoseconds: 250_000_000)
+                                    await switchToChapter(next, scrollProxy: proxy)
+                                    isAdvancing = false
+                                }
+                            }
                         } else {
                             Text("End of available chapters")
                                 .font(.footnote)
@@ -181,6 +196,7 @@ public struct NovelReaderView: View {
     }
 
     private func switchToChapter(_ target: Chapter, scrollProxy: ScrollViewProxy) async {
+        autoAdvanceArmed = false
         currentChapter = target
         currentError = nil
 
@@ -195,6 +211,8 @@ public struct NovelReaderView: View {
                 container.recordReadingSession(item: item, chapter: target, durationSeconds: 120, progress: 100, completed: true)
             }
             Task { await preloadNextChapter() }
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            autoAdvanceArmed = true
             return
         }
 
@@ -209,6 +227,8 @@ public struct NovelReaderView: View {
                 container.recordReadingSession(item: item, chapter: target, durationSeconds: 120, progress: 100, completed: true)
             }
             Task { await preloadNextChapter() }
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            autoAdvanceArmed = true
         } catch {
             currentError = error.localizedDescription
             isLoading = false

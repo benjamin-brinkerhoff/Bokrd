@@ -276,17 +276,187 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             }
             return .object(nil)
 
+        case ("Lkotlin/collections/SetsKt;", "setOf"),
+             ("Lkotlin/collections/SetsKt__SetsJVMKt;", "setOf"),
+             ("Lkotlin/collections/SetsKt__SetsKt;", "setOf"):
+            if let first = args.first?.asObject as? DexArrayObject {
+                return .object(DexNativeObject(className: "Ljava/util/HashSet;", payload: first.elements.compactMap { $0.asString }))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/HashSet;", payload: args.compactMap { $0.asString }))
+
+        case ("Lkotlin/collections/MapsKt;", "createMapBuilder"),
+             ("Lkotlin/collections/MapsKt__MapsJVMKt;", "createMapBuilder"):
+            return .object(DexNativeObject(className: "Ljava/util/LinkedHashMap;", payload: [String: DexValue]()))
+
         case ("Lkotlin/collections/CollectionsKt;", "listOf"),
+             ("Lkotlin/collections/CollectionsKt;", "mutableListOf"),
              ("Lkotlin/collections/CollectionsKt__CollectionsJVMKt;", "listOf"),
-             ("Lkotlin/collections/CollectionsKt__CollectionsKt;", "listOf"):
+             ("Lkotlin/collections/CollectionsKt__CollectionsKt;", "listOf"),
+             ("Lkotlin/collections/CollectionsKt__CollectionsKt;", "mutableListOf"):
             if let first = args.first?.asObject as? DexArrayObject {
                 return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: first.elements))
             }
             return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: args))
 
+        case ("Lkotlin/collections/CollectionsKt;", "listOfNotNull"),
+             ("Lkotlin/collections/CollectionsKt__CollectionsKt;", "listOfNotNull"):
+            let raw = (args.first?.asObject as? DexArrayObject)?.elements ?? args
+            let filtered = raw.filter { !$0.isNull }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: filtered))
+
         case ("Lkotlin/collections/CollectionsKt;", "emptyList"),
+             ("Lkotlin/collections/CollectionsKt;", "createListBuilder"),
+             ("Lkotlin/collections/CollectionsKt__CollectionsJVMKt;", "createListBuilder"),
              ("Lkotlin/collections/CollectionsKt__CollectionsKt;", "emptyList"):
             return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "build"),
+             ("Lkotlin/collections/CollectionsKt__CollectionsJVMKt;", "build"):
+            return args.first ?? .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "firstOrNull"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "firstOrNull"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return list.first ?? .object(nil)
+            }
+            return .object(nil)
+
+        case ("Lkotlin/collections/CollectionsKt;", "lastOrNull"),
+             ("Lkotlin/collections/CollectionsKt;", "last"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "lastOrNull"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "last"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return list.last ?? .object(nil)
+            }
+            return .object(nil)
+
+        case ("Lkotlin/collections/CollectionsKt;", "getOrNull"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "getOrNull"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue], args.count > 1 {
+                let idx = Int(args[1].asInt)
+                return (idx >= 0 && idx < list.count) ? list[idx] : .object(nil)
+            }
+            return .object(nil)
+
+        case ("Lkotlin/collections/CollectionsKt;", "reversed"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "reversed"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: Array(list.reversed())))
+            }
+            return args.first ?? .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "filterNotNull"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "filterNotNull"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: list.filter { !$0.isNull }))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "distinct"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "distinct"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                var seen = Set<String>()
+                var out: [DexValue] = []
+                for item in list {
+                    if let s = item.asString {
+                        if seen.insert(s).inserted { out.append(item) }
+                    } else {
+                        out.append(item)
+                    }
+                }
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: out))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "takeLast"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "takeLast"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue], args.count > 1 {
+                let n = max(0, Int(args[1].asInt))
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: Array(list.suffix(n))))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "plus"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "plus"):
+            var out = ((args.first?.asObject as? DexNativeObject)?.payload as? [DexValue]) ?? []
+            if args.count > 1 {
+                if let more = (args[1].asObject as? DexNativeObject)?.payload as? [DexValue] {
+                    out.append(contentsOf: more)
+                } else {
+                    out.append(args[1])
+                }
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: out))
+
+        case ("Lkotlin/collections/CollectionsKt;", "addAll"),
+             ("Lkotlin/collections/CollectionsKt__MutableCollectionsKt;", "addAll"):
+            if let native = args.first?.asObject as? DexNativeObject,
+               var list = native.payload as? [DexValue],
+               args.count > 1,
+               let toAdd = (args[1].asObject as? DexNativeObject)?.payload as? [DexValue]
+            {
+                list.append(contentsOf: toAdd)
+                native.payload = list
+                return .bool(!toAdd.isEmpty)
+            }
+            return .bool(false)
+
+        case ("Lkotlin/collections/CollectionsKt;", "flatten"),
+             ("Lkotlin/collections/CollectionsKt__IterablesKt;", "flatten"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                var out: [DexValue] = []
+                for elem in list {
+                    if let sub = (elem.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                        out.append(contentsOf: sub)
+                    }
+                }
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: out))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "throwIndexOverflow"):
+            return .void
+
+        case ("Lkotlinx/serialization/builtins/BuiltinSerializersKt;", "getNullable"):
+            return args.first ?? .object(nil)
+
+        case ("Lkotlin/text/StringsKt;", "toFloatOrNull"),
+             ("Lkotlin/text/StringsKt__StringNumberConversionsJVMKt;", "toFloatOrNull"):
+            guard let s = args.first?.asString?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let val = Float(s) else { return .object(nil) }
+            return .object(DexNativeObject(className: "Ljava/lang/Float;", payload: NSNumber(value: val)))
+
+        case ("Lkotlin/text/StringsKt;", "substringBefore"),
+             ("Lkotlin/text/StringsKt;", "substringBefore$default"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "substringBefore"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "substringBefore$default"):
+            let s = args.first?.asString ?? ""
+            guard args.count > 1 else { return .string(s) }
+            let delim = args[1].asString ?? (UnicodeScalar(Int(args[1].asInt)).map { String($0) } ?? "")
+            if !delim.isEmpty, let range = s.range(of: delim) {
+                return .string(String(s[..<range.lowerBound]))
+            }
+            return .string(s)
+
+        case ("Lkotlin/text/StringsKt;", "substringAfter"),
+             ("Lkotlin/text/StringsKt;", "substringAfter$default"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "substringAfter"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "substringAfter$default"):
+            let s = args.first?.asString ?? ""
+            guard args.count > 1 else { return .string(s) }
+            let delim = args[1].asString ?? (UnicodeScalar(Int(args[1].asInt)).map { String($0) } ?? "")
+            if !delim.isEmpty, let range = s.range(of: delim) {
+                return .string(String(s[range.upperBound...]))
+            }
+            return .string(s)
+
+        case ("Lkotlin/text/StringsKt;", "trimEnd"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "trimEnd"):
+            let s = args.first?.asString ?? ""
+            if let lastNonWS = s.lastIndex(where: { !$0.isWhitespace }) {
+                return .string(String(s[...lastNonWS]))
+            }
+            return .string("")
 
         case ("Lkotlin/collections/CollectionsKt;", "collectionSizeOrDefault"),
              ("Lkotlin/collections/CollectionsKt__IterablesKt;", "collectionSizeOrDefault"):

@@ -139,23 +139,44 @@ public enum OkHttpBridge {
                     return .object(DexNativeObject(className: "Lokhttp3/HttpUrl;", payload: urlStr))
                 }
                 return .object(nil)
+            case "defaultPort":
+                let scheme = args.first?.asString?.lowercased() ?? "https"
+                return .int(scheme == "https" ? 443 : (scheme == "http" ? 80 : -1))
             default:
                 return nil
             }
         }
 
         if target.className == "Lokhttp3/HttpUrl;", let urlStr = native.payload as? String {
+            let comps = URLComponents(string: urlStr)
             switch methodName {
             case "newBuilder":
                 return .object(DexNativeObject(className: "Lokhttp3/HttpUrl$Builder;", payload: OkHttpUrlBuilder(urlString: urlStr)))
             case "toString":
                 return .string(urlStr)
             case "encodedPath":
-                return .string(URLComponents(string: urlStr)?.path ?? "/")
+                return .string(comps?.path ?? "/")
+            case "pathSegments":
+                let segs = (comps?.path ?? "/").split(separator: "/").map { DexValue.string(String($0)) }
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: segs))
             case "host":
-                return .string(URLComponents(string: urlStr)?.host ?? "")
+                return .string(comps?.host ?? "")
+            case "topPrivateDomain":
+                let host = comps?.host ?? ""
+                let parts = host.split(separator: ".")
+                if parts.count >= 2 {
+                    return .string(parts.suffix(2).joined(separator: "."))
+                }
+                return .string(host.isEmpty ? nil : host)
             case "scheme":
-                return .string(URLComponents(string: urlStr)?.scheme ?? "https")
+                return .string(comps?.scheme ?? "https")
+            case "isHttps":
+                return .bool((comps?.scheme ?? "").lowercased() == "https")
+            case "port":
+                if let p = comps?.port { return .int(Int32(p)) }
+                return .int((comps?.scheme ?? "https").lowercased() == "https" ? 443 : 80)
+            case "query":
+                return .string(comps?.query)
             default:
                 return nil
             }
@@ -218,6 +239,11 @@ public enum OkHttpBridge {
                     builder.headers[k] = v
                 }
                 return .object(native)
+            case "removeHeader":
+                if let k = args.first?.asString {
+                    builder.headers.removeValue(forKey: k)
+                }
+                return .object(native)
             case "headers":
                 if let map = (args.first?.asObject as? DexNativeObject)?.payload as? [String: String] {
                     for (k, v) in map { builder.headers[k] = v }
@@ -251,12 +277,16 @@ public enum OkHttpBridge {
         if let req = native.payload as? HttpRequestData {
             switch methodName {
             case "url":
-                return .string(req.url.absoluteString)
+                return .object(DexNativeObject(className: "Lokhttp3/HttpUrl;", payload: req.url.absoluteString))
             case "method":
                 return .string(req.method)
             case "header":
                 let key = args.first?.asString ?? ""
                 return .string(req.headers[key])
+            case "headers":
+                return .object(DexNativeObject(className: "Lokhttp3/Headers;", payload: req.headers))
+            case "cacheControl":
+                return .object(DexNativeObject(className: "Lokhttp3/CacheControl;", payload: "cache"))
             case "newBuilder":
                 let b = OkHttpRequestBuilder()
                 b.urlString = req.url.absoluteString
@@ -321,13 +351,17 @@ public enum OkHttpBridge {
             switch methodName {
             case "code": return .int(Int32(resp.statusCode))
             case "isSuccessful": return .bool(resp.isSuccessful)
+            case "isRedirect": return .bool([301, 302, 303, 307, 308].contains(resp.statusCode))
             case "body":
                 return .object(DexNativeObject(className: "Lokhttp3/ResponseBody;", payload: resp))
-            case "header":
+            case "header", "header$default":
                 let key = args.first?.asString ?? ""
-                return .string(resp.headers[key])
+                let fallback = args.count > 1 ? args[1].asString : nil
+                return .string(resp.headers[key] ?? resp.headers.first { $0.key.caseInsensitiveCompare(key) == .orderedSame }?.value ?? fallback)
             case "request":
                 return .object(DexNativeObject(className: "Lokhttp3/Request;", payload: HttpRequestData(url: resp.url)))
+            case "newBuilder":
+                return .object(DexNativeObject(className: "Lokhttp3/Response$Builder;", payload: resp))
             case "close":
                 return .void
             default:
@@ -341,6 +375,8 @@ public enum OkHttpBridge {
                 return .string(resp.bodyString)
             case "source":
                 return .object(DexNativeObject(className: "Lokio/BufferedSource;", payload: resp))
+            case "byteStream":
+                return .object(DexNativeObject(className: "Ljava/io/InputStream;", payload: resp.body))
             case "close":
                 return .void
             default:
