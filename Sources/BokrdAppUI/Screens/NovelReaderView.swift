@@ -41,194 +41,186 @@ public struct NovelReaderView: View {
     }
 
     public var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                Color.clear
-                    .frame(height: 0)
-                    .id("chapter-top")
-
-                if isLoading {
-                    ProgressView("Loading \(currentChapter.name)...")
-                        .padding(.top, 80)
-                        .frame(maxWidth: .infinity)
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        if let prev = previousChapter {
-                            Button {
-                                Task { await switchToChapter(prev, scrollProxy: proxy) }
-                            } label: {
-                                Label("Previous: \(prev.name)", systemImage: "chevron.up")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(foregroundColor.opacity(0.75))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.vertical, 8)
-                                    .padding(.horizontal, 12)
-                                    .auroraGlassCard(cornerRadius: 10)
-                            }
-                        }
-
-                        Text(currentChapter.name)
-                            .font(.system(size: container.preferences.novelFontSize + 3, weight: .bold, design: .serif))
-                            .foregroundStyle(foregroundColor)
-                            .padding(.top, 8)
-
-                        if let error = currentError {
-                            Text("Failed to load chapter:\n\n\(error)")
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.red.opacity(0.95))
-                                .textSelection(.enabled)
-                                .padding(.vertical, 8)
-                        } else {
-                            Text(renderedText(for: currentText))
-                                .font(.system(size: container.preferences.novelFontSize, design: .serif))
-                                .lineSpacing(container.preferences.novelLineSpacing)
-                                .foregroundStyle(foregroundColor)
+        ScrollView {
+            if isLoading {
+                ProgressView("Loading \(currentChapter.name)...")
+                    .padding(.top, 80)
+                    .frame(maxWidth: .infinity)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if let prev = previousChapter {
+                        Button {
+                            Task { await switchToChapter(prev) }
+                        } label: {
+                            Label("Previous: \(prev.name)", systemImage: "chevron.up")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(foregroundColor.opacity(0.75))
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 12)
+                                .auroraGlassCard(cornerRadius: 10)
                         }
+                    }
 
-                        if let next = nextChapter {
-                            Button {
-                                Task { await switchToChapter(next, scrollProxy: proxy) }
-                            } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(isAdvancing ? "Loading Next Chapter..." : "Scroll or Tap for Next Chapter")
-                                            .font(.caption2)
-                                            .foregroundStyle(foregroundColor.opacity(0.65))
-                                        Text(next.name)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(foregroundColor)
-                                            .lineLimit(1)
-                                    }
-                                    Spacer()
-                                    if isAdvancing {
-                                        ProgressView()
-                                    } else {
-                                        Image(systemName: preloadedChapterId == next.id ? "bolt.fill" : "chevron.down")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(AuroraTheme.accentSecondary)
-                                    }
+                    Text(currentChapter.name)
+                        .font(.system(size: container.preferences.novelFontSize + 3, weight: .bold, design: .serif))
+                        .foregroundStyle(foregroundColor)
+                        .padding(.top, 8)
+
+                    if let error = currentError {
+                        Text("Failed to load chapter:\n\n\(error)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.red.opacity(0.95))
+                            .textSelection(.enabled)
+                            .padding(.vertical, 8)
+                    } else {
+                        Text(renderedText(for: currentText))
+                            .font(.system(size: container.preferences.novelFontSize, design: .serif))
+                            .lineSpacing(container.preferences.novelLineSpacing)
+                            .foregroundStyle(foregroundColor)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    if let next = nextChapter {
+                        Button {
+                            Task { await switchToChapter(next) }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(isAdvancing ? "Loading Next Chapter..." : "Scroll or Tap for Next Chapter")
+                                        .font(.caption2)
+                                        .foregroundStyle(foregroundColor.opacity(0.65))
+                                    Text(next.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(foregroundColor)
+                                        .lineLimit(1)
                                 }
-                                .padding(14)
-                                .auroraGlassCard(cornerRadius: 14)
+                                Spacer()
+                                if isAdvancing {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: preloadedChapterId == next.id ? "bolt.fill" : "chevron.down")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(AuroraTheme.accentSecondary)
+                                }
                             }
-                            .id("next-\(currentChapter.id)")
-                            .padding(.top, 18)
+                            .padding(14)
+                            .auroraGlassCard(cornerRadius: 14)
+                        }
+                        .id("next-\(currentChapter.id)")
+                        .padding(.top, 36)
+                        .padding(.bottom, 120)
+                        .onAppear {
+                            guard autoAdvanceArmed, !isLoading, !isAdvancing else { return }
+                            isAdvancing = true
+                            Task {
+                                try? await Task.sleep(nanoseconds: 250_000_000)
+                                await switchToChapter(next)
+                                isAdvancing = false
+                            }
+                        }
+                    } else {
+                        Text("End of available chapters")
+                            .font(.footnote)
+                            .foregroundStyle(foregroundColor.opacity(0.55))
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 20)
                             .padding(.bottom, 120)
-                            .onAppear {
-                                guard autoAdvanceArmed, !isLoading, !isAdvancing else { return }
-                                isAdvancing = true
-                                Task {
-                                    try? await Task.sleep(nanoseconds: 250_000_000)
-                                    await switchToChapter(next, scrollProxy: proxy)
-                                    isAdvancing = false
-                                }
-                            }
-                        } else {
-                            Text("End of available chapters")
-                                .font(.footnote)
-                                .foregroundStyle(foregroundColor.opacity(0.55))
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, 20)
-                                .padding(.bottom, 120)
-                        }
                     }
-                    .padding(.horizontal, container.preferences.novelHorizontalMargin)
-                    .padding(.top, 12)
+                }
+                .padding(.horizontal, container.preferences.novelHorizontalMargin)
+                .padding(.top, 12)
+            }
+        }
+        .id(currentChapter.id)
+        .background(backgroundColor.ignoresSafeArea())
+        .navigationTitle(currentChapter.name)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { showAppearanceSheet = true } label: {
+                    Image(systemName: "textformat.size")
                 }
             }
-            .background(backgroundColor.ignoresSafeArea())
-            .navigationTitle(currentChapter.name)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { showAppearanceSheet = true } label: {
-                        Image(systemName: "textformat.size")
+        }
+        .sheet(isPresented: $showAppearanceSheet) {
+            NavigationStack {
+                Form {
+                    Picker("Theme", selection: $container.preferences.novelReaderTheme) {
+                        ForEach(NovelReaderTheme.allCases, id: \.self) { theme in
+                            Text(theme.rawValue.capitalized).tag(theme)
+                        }
                     }
+                    HStack {
+                        Text("Font Size")
+                        Slider(value: $container.preferences.novelFontSize, in: 13...28, step: 1)
+                    }
+                    HStack {
+                        Text("Line Spacing")
+                        Slider(value: $container.preferences.novelLineSpacing, in: 2...16, step: 1)
+                    }
+                    HStack {
+                        Text("Margins")
+                        Slider(value: $container.preferences.novelHorizontalMargin, in: 10...40, step: 2)
+                    }
+                }
+                .navigationTitle("Reader Appearance")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+            }
+            .presentationDetents([.medium])
+        }
+        .task {
+            if orderedChapters.isEmpty {
+                let sourceList = allChapters.isEmpty
+                    ? ((try? container.libraryRepository.fetchChapters(mediaItemId: item.id)) ?? [chapter])
+                    : allChapters
+                orderedChapters = sourceList.sorted { a, b in
+                    if a.chapterNumber >= 0 && b.chapterNumber >= 0 && a.chapterNumber != b.chapterNumber {
+                        return a.chapterNumber < b.chapterNumber
+                    }
+                    return a.name.localizedStandardCompare(b.name) == .orderedAscending
                 }
             }
-            .sheet(isPresented: $showAppearanceSheet) {
-                NavigationStack {
-                    Form {
-                        Picker("Theme", selection: $container.preferences.novelReaderTheme) {
-                            ForEach(NovelReaderTheme.allCases, id: \.self) { theme in
-                                Text(theme.rawValue.capitalized).tag(theme)
-                            }
-                        }
-                        HStack {
-                            Text("Font Size")
-                            Slider(value: $container.preferences.novelFontSize, in: 13...28, step: 1)
-                        }
-                        HStack {
-                            Text("Line Spacing")
-                            Slider(value: $container.preferences.novelLineSpacing, in: 2...16, step: 1)
-                        }
-                        HStack {
-                            Text("Margins")
-                            Slider(value: $container.preferences.novelHorizontalMargin, in: 10...40, step: 2)
-                        }
-                    }
-                    .navigationTitle("Reader Appearance")
-                    #if os(iOS)
-                    .navigationBarTitleDisplayMode(.inline)
-                    #endif
-                }
-                .presentationDetents([.medium])
-            }
-            .task {
-                if orderedChapters.isEmpty {
-                    let sourceList = allChapters.isEmpty
-                        ? ((try? container.libraryRepository.fetchChapters(mediaItemId: item.id)) ?? [chapter])
-                        : allChapters
-                    orderedChapters = sourceList.sorted { a, b in
-                        if a.chapterNumber >= 0 && b.chapterNumber >= 0 && a.chapterNumber != b.chapterNumber {
-                            return a.chapterNumber < b.chapterNumber
-                        }
-                        return a.name.localizedStandardCompare(b.name) == .orderedAscending
-                    }
-                }
-                if currentText.isEmpty && currentError == nil {
-                    await switchToChapter(currentChapter, scrollProxy: proxy)
-                }
+            if currentText.isEmpty && currentError == nil {
+                await switchToChapter(currentChapter)
             }
         }
     }
 
-    private func switchToChapter(_ target: Chapter, scrollProxy: ScrollViewProxy) async {
+    private func switchToChapter(_ target: Chapter) async {
         autoAdvanceArmed = false
-        currentChapter = target
         currentError = nil
 
         if preloadedChapterId == target.id, let cached = preloadedText {
             currentText = cached
+            currentChapter = target
             preloadedChapterId = nil
             preloadedText = nil
-            withAnimation(.easeOut(duration: 0.15)) {
-                scrollProxy.scrollTo("chapter-top", anchor: .top)
-            }
             if !cached.isEmpty {
                 container.recordReadingSession(item: item, chapter: target, durationSeconds: 120, progress: 100, completed: true)
             }
             Task { await preloadNextChapter() }
-            try? await Task.sleep(nanoseconds: 350_000_000)
+            try? await Task.sleep(nanoseconds: 450_000_000)
             autoAdvanceArmed = true
             return
         }
 
         isLoading = true
         currentText = ""
+        currentChapter = target
         do {
             let text = try await fetchChapterText(target)
             currentText = text
             isLoading = false
-            scrollProxy.scrollTo("chapter-top", anchor: .top)
             if !text.isEmpty {
                 container.recordReadingSession(item: item, chapter: target, durationSeconds: 120, progress: 100, completed: true)
             }
             Task { await preloadNextChapter() }
-            try? await Task.sleep(nanoseconds: 350_000_000)
+            try? await Task.sleep(nanoseconds: 450_000_000)
             autoAdvanceArmed = true
         } catch {
             currentError = error.localizedDescription

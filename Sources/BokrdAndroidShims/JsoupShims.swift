@@ -82,6 +82,31 @@ public enum JsoupBridge {
             case "after":
                 if let html = args.first?.asString { _ = try? element.after(html) }
                 return .object(native)
+            case "removeAttr":
+                if let key = args.first?.asString { _ = try? element.removeAttr(key) }
+                return .object(native)
+            case "hasText":
+                return .bool(element.hasText())
+            case "isBlock":
+                return .bool(element.isBlock())
+            case "parents":
+                return .object(DexNativeObject(className: "Lorg/jsoup/select/Elements;", payload: element.parents()))
+            case "childNodes":
+                let list: [DexValue] = element.getChildNodes().map { node in
+                    if let el = node as? Element {
+                        return .object(DexNativeObject(className: "Lorg/jsoup/nodes/Element;", payload: el))
+                    }
+                    return .object(DexNativeObject(className: "Lorg/jsoup/nodes/Node;", payload: node))
+                }
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: list))
+            case "nextSibling":
+                guard let sib = element.nextSibling() else { return .object(nil) }
+                if let el = sib as? Element {
+                    return .object(DexNativeObject(className: "Lorg/jsoup/nodes/Element;", payload: el))
+                }
+                return .object(DexNativeObject(className: "Lorg/jsoup/nodes/Node;", payload: sib))
+            case "replaceWith", "unwrap":
+                return .object(native)
             default:
                 return nil
             }

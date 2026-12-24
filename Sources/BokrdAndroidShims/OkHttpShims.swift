@@ -177,6 +177,16 @@ public enum OkHttpBridge {
                 return .int((comps?.scheme ?? "https").lowercased() == "https" ? 443 : 80)
             case "query":
                 return .string(comps?.query)
+            case "encodedQuery":
+                return .string(comps?.percentEncodedQuery)
+            case "fragment":
+                return .string(comps?.fragment)
+            case "resolve":
+                let rel = args.first?.asString ?? ""
+                if let base = URL(string: urlStr), let resolved = URL(string: rel, relativeTo: base)?.absoluteURL {
+                    return .object(DexNativeObject(className: "Lokhttp3/HttpUrl;", payload: resolved.absoluteString))
+                }
+                return .object(nil)
             case "queryParameter":
                 let key = args.first?.asString ?? ""
                 return .string(comps?.queryItems?.first(where: { $0.name == key })?.value)
@@ -433,7 +443,7 @@ public enum OkHttpBridge {
             case "addInterceptor", "addNetworkInterceptor",
                  "connectTimeout", "readTimeout", "writeTimeout", "callTimeout",
                  "followRedirects", "followSslRedirects", "cookieJar", "dns",
-                 "cache", "retryOnConnectionFailure":
+                 "cache", "retryOnConnectionFailure", "protocols":
                 if methodName == "addInterceptor", let obj = args.first?.asObject {
                     client.interceptors.append(obj)
                 }

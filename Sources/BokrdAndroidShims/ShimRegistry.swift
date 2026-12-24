@@ -865,6 +865,156 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             let parts = s.components(separatedBy: .newlines).map { DexValue.string($0) }
             return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: parts))
 
+        case ("Lkotlin/text/StringsKt;", "repeat"),
+             ("Lkotlin/text/StringsKt__StringsJVMKt;", "repeat"):
+            let s = args.first?.asString ?? ""
+            let n = max(0, min(1000, Int(args.count > 1 ? args[1].asInt : 0)))
+            return .string(String(repeating: s, count: n))
+
+        case ("Lkotlin/text/StringsKt;", "substringBeforeLast"),
+             ("Lkotlin/text/StringsKt;", "substringBeforeLast$default"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "substringBeforeLast"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "substringBeforeLast$default"):
+            let s = args.first?.asString ?? ""
+            guard args.count > 1 else { return .string(s) }
+            let delim = args[1].asString ?? (UnicodeScalar(Int(args[1].asInt)).map { String($0) } ?? "")
+            if !delim.isEmpty, let range = s.range(of: delim, options: .backwards) {
+                return .string(String(s[..<range.lowerBound]))
+            }
+            return .string(s)
+
+        case ("Lkotlin/text/StringsKt;", "removeRange"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "removeRange"):
+            var s = args.first?.asString ?? ""
+            if args.count >= 3 {
+                let start = max(0, min(s.count, Int(args[1].asInt)))
+                let end = max(start, min(s.count, Int(args[2].asInt)))
+                let i1 = s.index(s.startIndex, offsetBy: start)
+                let i2 = s.index(s.startIndex, offsetBy: end)
+                s.removeSubrange(i1..<i2)
+            }
+            return .string(s)
+
+        case ("Lkotlin/text/CharsKt;", "isWhitespace"),
+             ("Lkotlin/text/CharsKt__CharJVMKt;", "isWhitespace"):
+            guard let scalar = UnicodeScalar(Int(args.first?.asInt ?? 0)) else { return .bool(false) }
+            return .bool(Character(scalar).isWhitespace)
+
+        case ("Lorg/jsoup/parser/Parser;", "unescapeEntities"):
+            let s = args.first?.asString ?? ""
+            return .string(
+                s.replacingOccurrences(of: "&amp;", with: "&")
+                    .replacingOccurrences(of: "&lt;", with: "<")
+                    .replacingOccurrences(of: "&gt;", with: ">")
+                    .replacingOccurrences(of: "&quot;", with: "\"")
+                    .replacingOccurrences(of: "&#39;", with: "'")
+                    .replacingOccurrences(of: "&apos;", with: "'")
+                    .replacingOccurrences(of: "&nbsp;", with: " ")
+            )
+
+        case ("Lkotlin/collections/CollectionsKt;", "sorted"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "sorted"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                let sorted = list.sorted { a, b in
+                    if let sa = a.asString, let sb = b.asString { return sa < sb }
+                    return a.asDouble < b.asDouble
+                }
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: sorted))
+            }
+            return args.first ?? .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "chunked"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "chunked"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue], args.count > 1 {
+                let size = max(1, Int(args[1].asInt))
+                var chunks: [DexValue] = []
+                var idx = 0
+                while idx < list.count {
+                    let end = min(list.count, idx + size)
+                    chunks.append(.object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: Array(list[idx..<end]))))
+                    idx = end
+                }
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: chunks))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "singleOrNull"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "singleOrNull"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return list.count == 1 ? list[0] : .object(nil)
+            }
+            return .object(nil)
+
+        case ("Lkotlin/collections/MapsKt;", "toMap"),
+             ("Lkotlin/collections/MapsKt__MapsKt;", "toMap"):
+            return args.first ?? .object(DexNativeObject(className: "Ljava/util/LinkedHashMap;", payload: [String: DexValue]()))
+
+        case ("Ljava/time/ZoneId;", "of"):
+            let id = args.first?.asString ?? TimeZone.current.identifier
+            return .object(DexNativeObject(className: "Ljava/time/ZoneId;", payload: id))
+
+        case ("Lkotlin/time/Duration;", "box-impl"):
+            return .object(DexNativeObject(className: "Lkotlin/time/Duration;", payload: NSNumber(value: args.first?.asLong ?? 0)))
+
+        case ("Lkotlin/time/Duration;", "unbox-impl"),
+             ("Lkotlin/time/Duration;", "getInWholeMilliseconds-impl"),
+             ("Lkotlin/time/Duration;", "getInWholeNanoseconds-impl"):
+            return .long(args.first?.asLong ?? 0)
+
+        case ("Lkotlin/time/Duration;", "equals-impl0"):
+            return .bool((args.first?.asLong ?? 0) == (args.count > 1 ? args[1].asLong : 0))
+
+        case ("Lkotlin/time/Duration;", "compareTo-LRDsOJo"):
+            let a = args.first?.asLong ?? 0
+            let b = args.count > 1 ? args[1].asLong : 0
+            return .int(a < b ? -1 : (a > b ? 1 : 0))
+
+        case ("Lkotlin/time/Duration;", "minus-LRDsOJo"):
+            let a = args.first?.asLong ?? 0
+            let b = args.count > 1 ? args[1].asLong : 0
+            return .long(a &- b)
+
+        case ("Lkotlinx/coroutines/AwaitKt;", "awaitAll"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                let vals: [DexValue] = list.map { elem in
+                    if let def = (elem.asObject as? DexNativeObject)?.payload as? DexDeferredValue {
+                        return def.value
+                    }
+                    return elem
+                }
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: vals))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlinx/coroutines/BuildersKt;", "launch$default"),
+             ("Lkotlinx/coroutines/BuildersKt;", "launch"):
+            return .object(DexClassInstance(className: "Lkotlinx/coroutines/Job;"))
+
+        case ("Lkotlinx/coroutines/BuildersKt;", "withContext"):
+            if args.count >= 2, let block = args[1].asObject {
+                let scope = DexClassInstance(className: "Lkotlinx/coroutines/CoroutineScope;")
+                let cont = args.count > 2 ? args[2] : .object(DexClassInstance(className: "Lkotlin/coroutines/Continuation;"))
+                return try interpreter.invoke(
+                    target: block,
+                    className: block.className,
+                    methodName: "invoke",
+                    descriptor: "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+                    args: [.object(scope), cont]
+                )
+            }
+            return .object(nil)
+
+        case ("Leu/kanade/tachiyomi/network/interceptor/RateLimitInterceptorKt;", "rateLimit"):
+            return args.first ?? .object(nil)
+
+        case ("Lkotlinx/serialization/internal/GeneratedSerializer$DefaultImpls;", "typeParametersSerializers"):
+            return .object(DexArrayObject(className: "[Lkotlinx/serialization/KSerializer;", count: 0))
+
+        case ("Lkotlinx/serialization/internal/PluginExceptionsKt;", "throwMissingFieldException"):
+            let seen = args.first?.asInt ?? 0
+            let req = args.count > 1 ? args[1].asInt : 0
+            throw ExtensionError.parseError("kotlinx.serialization missing field (seen=\(seen), required=\(req))")
+
         case ("Lcom/google/gson/JsonParser;", "parseString"):
             let raw = args.first?.asString ?? "{}"
             let obj = try JSONSerialization.jsonObject(with: Data(raw.utf8))
@@ -1039,6 +1189,9 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
             case "longValue": return .long(num.int64Value)
             case "floatValue": return .float(num.floatValue)
             case "doubleValue": return .double(num.doubleValue)
+            case "booleanValue": return .bool(num.boolValue)
+            case "shortValue": return .int(Int32(num.int16Value))
+            case "byteValue": return .int(Int32(num.int8Value))
             default: break
             }
         }
