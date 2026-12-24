@@ -156,11 +156,12 @@ jobs:
 
           - OpenJDK Mobile commit: \`${OPENJDK_REV}\`
           - Built on \`macos-latest\` with JDK 24"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$TARBALL" --clobber
-            gh release edit "$TAG" --notes "$NOTES"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$TARBALL" --repo "${{ github.repository }}" --clobber
+            gh release edit "$TAG" --repo "${{ github.repository }}" --notes "$NOTES"
           else
             gh release create "$TAG" "$TARBALL" \
+              --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
               --prerelease \
               --title "Bokrd+ Prebuilt JVM Runtime (${TAG})" \
