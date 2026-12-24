@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "BokrdDexVM", targets: ["BokrdDexVM"]),
         .library(name: "BokrdAndroidShims", targets: ["BokrdAndroidShims"]),
         .library(name: "BokrdNovelJS", targets: ["BokrdNovelJS"]),
+        .library(name: "BokrdJvmHost", targets: ["BokrdJvmHost"]),
         .library(name: "BokrdAppUI", targets: ["BokrdAppUI"])
     ],
     dependencies: [
@@ -65,6 +66,13 @@ let package = Package(
                 "BokrdExtensionAPI",
                 "BokrdAndroidShims",
                 .product(name: "SwiftSoup", package: "SwiftSoup")
+            ]
+        ),
+        .target(
+            name: "BokrdJvmHost",
+            dependencies: [
+                "BokrdDomain",
+                "BokrdExtensionAPI"
             ]
         ),
         .target(

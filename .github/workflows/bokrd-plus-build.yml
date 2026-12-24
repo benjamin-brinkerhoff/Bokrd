@@ -1,0 +1,137 @@
+name: Bokrd+ Build & Release
+
+# Builds Bokrd+ using the prebuilt OpenJDK Mobile Zero runtime published under `jvm-runtime-v1`,
+# bundles a compact jlink `jre/` image + `bokrd-jvm-host.jar`, and publishes `BokrdPlus-vX.Y.Z-unsigned.ipa`.
+on:
+  push:
+    branches: [ main, feat/* ]
+    paths:
+      - 'Sources/BokrdJvmHost/**'
+      - 'jvm-host/**'
+      - 'project-plus.yml'
+      - '.github/workflows/bokrd-plus-build.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-bokrd-plus:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
+
+      - name: Set up JDK 24 for host JAR and jlink
+        id: jdk
+        uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '24'
+
+      - name: Download prebuilt OpenJDK Mobile Zero runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf build/jvm-runtime
+          mkdir -p build/jvm-runtime
+          gh release download jvm-runtime-v1 \
+            --repo "${{ github.repository }}" \
+            --pattern "openjdk-mobile-ios-arm64-zero.tar.gz" \
+            --dir build/jvm-runtime
+          tar -xzf build/jvm-runtime/openjdk-mobile-ios-arm64-zero.tar.gz -C build/jvm-runtime
+          ls -lh build/jvm-runtime/lib build/jvm-runtime/include
+
+      - name: Build bokrd-jvm-host.jar and compact jre/ modules image
+        env:
+          JDK_HOME: ${{ steps.jdk.outputs.path }}
+        run: |
+          set -euo pipefail
+          rm -rf build/jvm-resources
+          mkdir -p build/jvm-resources
+          chmod +x jvm-host/build-host-jar.sh
+          bash jvm-host/build-host-jar.sh build/jvm-resources
+          "$JDK_HOME/bin/jlink" \
+            --add-modules java.base,java.logging,java.xml,java.naming,java.net.http,jdk.crypto.ec,jdk.unsupported,jdk.zipfs \
+            --output build/jvm-resources/jre \
+            --no-header-files \
+            --no-man-pages \
+            --strip-debug \
+            --compress=zip-6
+          du -sh build/jvm-resources/jre build/jvm-resources/bokrd-jvm-host.jar
+
+      - name: Ensure XcodeGen is installed
+        run: command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Generate BokrdPlus Xcode project
+        run: xcodegen generate --spec project-plus.yml
+
+      - name: Compute build version
+        id: version
+        run: |
+          BUILD_NUM="${{ github.run_number }}"
+          PATCH=$(( BUILD_NUM ))
+          APP_VERSION="0.1.${PATCH}"
+          echo "version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+          echo "Building Bokrd+ v${APP_VERSION} (build ${BUILD_NUM})"
+
+      - name: Build unsigned Bokrd+ iOS app
+        run: |
+          xcodebuild \
+            -project BokrdPlus.xcodeproj \
+            -scheme BokrdPlus \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build/DerivedDataPlus \
+            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.version.outputs.build }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package and verify Bokrd+ IPA
+        id: package
+        run: |
+          APP_VERSION="${{ steps.version.outputs.version }}"
+          IPA_NAME="BokrdPlus-v${APP_VERSION}-unsigned.ipa"
+          echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
+          rm -rf build/Payload "build/${IPA_NAME}"
+          mkdir -p build/Payload
+          cp -R build/DerivedDataPlus/Build/Products/Release-iphoneos/BokrdPlus.app build/Payload/
+          cd build && zip -q -r -y -X "${IPA_NAME}" Payload
+          ls -lh "${IPA_NAME}"
+          unzip -t "${IPA_NAME}" | tail -n 5
+
+      - name: Publish Bokrd+ versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APP_VERSION="${{ steps.version.outputs.version }}"
+          BUILD_NUM="${{ steps.version.outputs.build }}"
+          IPA_NAME="${{ steps.package.outputs.ipa_name }}"
+          TAG="plus-v${APP_VERSION}"
+          TITLE="Bokrd+ v${APP_VERSION} (build ${BUILD_NUM})"
+          CHANGES="$(git log -n 5 --pretty=format:'- %s (%h)' HEAD)"
+          NOTES="Direct unsigned **Bokrd+** IPA (includes embedded OpenJDK Mobile Zero `jre/` image + `bokrd-jvm-host.jar`) — **v${APP_VERSION}** (build ${BUILD_NUM}), commit \`${{ github.sha }}\`.
+
+          ### What's Updated
+          ${CHANGES}"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "build/${IPA_NAME}" --repo "${{ github.repository }}" --clobber
+            gh release edit "$TAG" --repo "${{ github.repository }}" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG" "build/${IPA_NAME}" \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --prerelease \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          fi
