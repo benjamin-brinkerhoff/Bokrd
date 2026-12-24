@@ -69,7 +69,7 @@ jobs:
       - name: Package and verify IPA
         run: |
           APP_VERSION="${{ steps.version.outputs.version }}"
-          IPA_NAME="Bokrd-v${APP_VERSION}-unsigned.ipa"
+          IPA_NAME="Bokrd-Lite-v${APP_VERSION}-unsigned.ipa"
           echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
           rm -rf build/Payload "build/${IPA_NAME}"
           mkdir -p build/Payload
@@ -81,7 +81,7 @@ jobs:
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Bokrd-unsigned-ipa
+          name: Bokrd-Lite-unsigned-ipa
           path: build/${{ steps.package.outputs.ipa_name }}
           compression-level: 6
           retention-days: 14
@@ -94,10 +94,10 @@ jobs:
           APP_VERSION="${{ steps.version.outputs.version }}"
           BUILD_NUM="${{ steps.version.outputs.build }}"
           IPA_NAME="${{ steps.package.outputs.ipa_name }}"
-          TAG="v${APP_VERSION}"
-          TITLE="Bokrd v${APP_VERSION} (build ${BUILD_NUM})"
+          TAG="lite-v${APP_VERSION}"
+          TITLE="Bokrd Lite v${APP_VERSION} (build ${BUILD_NUM})"
           CHANGES="$(git log -n 5 --pretty=format:'- %s (%h)' HEAD)"
-          NOTES="Direct unsigned IPA — **v${APP_VERSION}** (build ${BUILD_NUM}), commit \`${{ github.sha }}\` (no zip extraction required).
+          NOTES="Direct unsigned **Bokrd Lite** IPA (lightweight pure-Swift DEX interpreter) — **v${APP_VERSION}** (build ${BUILD_NUM}), commit \`${{ github.sha }}\`.
 
           ### What's Updated
           ${CHANGES}"

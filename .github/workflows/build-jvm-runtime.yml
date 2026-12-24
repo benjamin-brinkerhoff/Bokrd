@@ -1,0 +1,137 @@
+name: Build OpenJDK Mobile Zero Runtime (Bokrd+)
+
+# One-shot workflow that compiles OpenJDK Mobile Zero (aarch64-macos-ios, static libs image)
+# and publishes it as a prebuilt GitHub Release asset (`jvm-runtime-v1`).
+# Normal Bokrd+ builds download this artifact in seconds instead of rebuilding OpenJDK every push.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag to publish the prebuilt JVM runtime under
+        required: true
+        default: jvm-runtime-v1
+        type: string
+
+concurrency:
+  group: build-jvm-runtime
+  cancel-in-progress: false
+
+jobs:
+  build-openjdk-ios-arm64:
+    runs-on: macos-latest
+    timeout-minutes: 240
+    permissions:
+      contents: write
+    env:
+      OPENJDK_REV: ad8bb1b065bf230d193a1dfd0ebd39a8b1fedf53
+      OPENJDK_SHA256: 60077ba3cdc9f9ce6931488b6b1b4cdb15a904a9583512c4bfb3906090b81164
+      LIBFFI_URL: https://github.com/openjdk-mobile/ios-tools/releases/download/libffi-build/libffi-ios.zip
+      LIBFFI_SHA256: 4f39fd1d53fbd69d1bdbd915413077d130daa3f6792d1b3a03a690a9cbd4dea3
+      WORK_DIR: /tmp/bokrd-jvm-work
+    steps:
+      - name: Set up JDK 24
+        id: jdk
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+
+      - name: Install build prerequisites
+        run: |
+          brew install autoconf automake m4
+
+      - name: Cache pinned source downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/bokrd-jvm-work/mobile.tar.gz
+            /tmp/bokrd-jvm-work/libffi-ios.zip
+          key: bokrd-openjdk-src-${{ env.OPENJDK_REV }}
+
+      - name: Download and verify pinned sources
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK_DIR"
+          if [ ! -f "$WORK_DIR/mobile.tar.gz" ]; then
+            curl -sSL -o "$WORK_DIR/mobile.tar.gz" "https://codeload.github.com/openjdk/mobile/tar.gz/${OPENJDK_REV}"
+          fi
+          echo "${OPENJDK_SHA256}  $WORK_DIR/mobile.tar.gz" | shasum -a 256 -c -
+
+          if [ ! -f "$WORK_DIR/libffi-ios.zip" ]; then
+            curl -sSL -o "$WORK_DIR/libffi-ios.zip" "$LIBFFI_URL"
+          fi
+          echo "${LIBFFI_SHA256}  $WORK_DIR/libffi-ios.zip" | shasum -a 256 -c -
+
+          rm -rf "$WORK_DIR/mobile" "$WORK_DIR/libffi"
+          mkdir -p "$WORK_DIR/mobile" "$WORK_DIR/libffi"
+          tar -xzf "$WORK_DIR/mobile.tar.gz" -C "$WORK_DIR/mobile" --strip-components=1
+          unzip -q "$WORK_DIR/libffi-ios.zip" -d "$WORK_DIR/libffi"
+          ls -la "$WORK_DIR/libffi"
+
+      - name: Configure and build OpenJDK Mobile Zero (ios-aarch64)
+        env:
+          BOOT_JDK: ${{ steps.jdk.outputs.path }}
+        run: |
+          set -euo pipefail
+          cd "$WORK_DIR/mobile"
+          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+          FFI_ROOT="$(find "$WORK_DIR/libffi" -maxdepth 3 -name 'ffi.h' -exec dirname {} \; | head -n 1)"
+          FFI_INC="$(dirname "$FFI_ROOT")"
+          if [ ! -d "$FFI_ROOT" ]; then
+            echo "Could not locate libffi headers" >&2
+            exit 1
+          fi
+          FFI_LIB="$(find "$WORK_DIR/libffi" -name 'libffi.a' -exec dirname {} \; | head -n 1)"
+          bash configure \
+            --with-conf-name=ios-aarch64-zero-release \
+            --openjdk-target=aarch64-macos-ios \
+            --with-jvm-variants=zero \
+            --with-debug-level=release \
+            --enable-static-build=yes \
+            --enable-headless-only \
+            --disable-warnings-as-errors \
+            --disable-precompiled-headers \
+            --with-boot-jdk="$BOOT_JDK" \
+            --with-sysroot="$SDK_PATH" \
+            --with-libffi-include="$FFI_ROOT" \
+            --with-libffi-lib="$FFI_LIB" \
+            --with-extra-cflags="-arch arm64 -miphoneos-version-min=17.0 -fembed-bitcode=off" \
+            --with-extra-cxxflags="-arch arm64 -miphoneos-version-min=17.0 -fembed-bitcode=off"
+          make CONF=ios-aarch64-zero-release static-libs-image jdk-image
+
+      - name: Package static libraries and compact modules image
+        run: |
+          set -euo pipefail
+          OUT="$WORK_DIR/dist"
+          rm -rf "$OUT"
+          mkdir -p "$OUT/lib" "$OUT/include" "$OUT/modules"
+          BUILD_ROOT="$WORK_DIR/mobile/build/ios-aarch64-zero-release/images"
+          cp -R "$BUILD_ROOT/static-libs/lib/"*.a "$OUT/lib/"
+          cp -R "$BUILD_ROOT/jdk/include/"* "$OUT/include/"
+          if [ -f "$BUILD_ROOT/jdk/lib/modules" ]; then
+            cp "$BUILD_ROOT/jdk/lib/modules" "$OUT/modules/modules"
+          fi
+          tar -czf "$WORK_DIR/openjdk-mobile-ios-arm64-zero.tar.gz" -C "$OUT" .
+          ls -lh "$WORK_DIR/openjdk-mobile-ios-arm64-zero.tar.gz"
+
+      - name: Publish prebuilt runtime release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.release_tag }}"
+          TARBALL="$WORK_DIR/openjdk-mobile-ios-arm64-zero.tar.gz"
+          NOTES="Prebuilt OpenJDK Mobile Zero static libs for **Bokrd+** (ios-aarch64, headless, no JIT required).
+
+          - OpenJDK Mobile commit: \`${OPENJDK_REV}\`
+          - Built on \`macos-latest\` with JDK 24"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$TARBALL" --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$TARBALL" \
+              --target "${{ github.sha }}" \
+              --prerelease \
+              --title "Bokrd+ Prebuilt JVM Runtime (${TAG})" \
+              --notes "$NOTES"
+          fi
