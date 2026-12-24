@@ -79,7 +79,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/jvm-lib-cache
-          key: bokrd-jvm-libs-v1
+          key: bokrd-jvm-libs-v2-okhttp540
 
       - name: Build bokrd-jvm-host.jar, fetch runtime JARs, and build JDK 26 jlink jre/
         env:
@@ -104,12 +104,19 @@ jobs:
           fetch_jar "kotlinx-coroutines-core-jvm-1.10.2.jar" "${MAVEN}/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.jar"
           fetch_jar "kotlinx-serialization-core-jvm-1.8.0.jar" "${MAVEN}/org/jetbrains/kotlinx/kotlinx-serialization-core-jvm/1.8.0/kotlinx-serialization-core-jvm-1.8.0.jar"
           fetch_jar "kotlinx-serialization-json-jvm-1.8.0.jar" "${MAVEN}/org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/1.8.0/kotlinx-serialization-json-jvm-1.8.0.jar"
-          fetch_jar "okhttp-4.12.0.jar" "${MAVEN}/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar"
-          fetch_jar "okio-jvm-3.9.1.jar" "${MAVEN}/com/squareup/okio/okio-jvm/3.9.1/okio-jvm-3.9.1.jar"
+          fetch_jar "kotlinx-serialization-json-io-jvm-1.8.0.jar" "${MAVEN}/org/jetbrains/kotlinx/kotlinx-serialization-json-io-jvm/1.8.0/kotlinx-serialization-json-io-jvm-1.8.0.jar"
+          fetch_jar "kotlinx-serialization-json-okio-jvm-1.8.0.jar" "${MAVEN}/org/jetbrains/kotlinx/kotlinx-serialization-json-okio-jvm/1.8.0/kotlinx-serialization-json-okio-jvm-1.8.0.jar"
+          fetch_jar "okhttp-jvm-5.4.0.jar" "${MAVEN}/com/squareup/okhttp3/okhttp-jvm/5.4.0/okhttp-jvm-5.4.0.jar"
+          fetch_jar "okhttp-brotli-5.4.0.jar" "${MAVEN}/com/squareup/okhttp3/okhttp-brotli/5.4.0/okhttp-brotli-5.4.0.jar"
+          fetch_jar "okhttp-zstd-5.4.0.jar" "${MAVEN}/com/squareup/okhttp3/okhttp-zstd/5.4.0/okhttp-zstd-5.4.0.jar"
+          fetch_jar "okio-jvm-3.19.0.jar" "${MAVEN}/com/squareup/okio/okio-jvm/3.19.0/okio-jvm-3.19.0.jar"
+          fetch_jar "zstd-kmp-jvm-0.4.0.jar" "${MAVEN}/com/squareup/zstd/zstd-kmp-jvm/0.4.0/zstd-kmp-jvm-0.4.0.jar"
+          fetch_jar "zstd-kmp-okio-jvm-0.4.0.jar" "${MAVEN}/com/squareup/zstd/zstd-kmp-okio-jvm/0.4.0/zstd-kmp-okio-jvm-0.4.0.jar"
+          fetch_jar "brotli-dec-0.1.2.jar" "${MAVEN}/org/brotli/dec/0.1.2/dec-0.1.2.jar"
           fetch_jar "jsoup-1.18.3.jar" "${MAVEN}/org/jsoup/jsoup/1.18.3/jsoup-1.18.3.jar"
 
           chmod +x jvm-host/build-host-jar.sh
-          PATH="$JDK_HOME/bin:$PATH" bash jvm-host/build-host-jar.sh build/jvm-resources
+          PATH="$JDK_HOME/bin:$PATH" bash jvm-host/build-host-jar.sh build/jvm-resources build/jvm-resources/lib
 
           "$JDK_HOME/bin/jlink" \
             --add-modules java.base,java.logging,java.xml,java.naming,java.net.http,jdk.crypto.ec,jdk.unsupported,jdk.zipfs \
