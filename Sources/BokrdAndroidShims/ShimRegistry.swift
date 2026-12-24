@@ -55,6 +55,9 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 return .object(DexNativeObject(className: className, payload: Int32(1)))
             }
         }
+        if className == "Lkotlin/time/Instant;", fieldName == "Companion" {
+            return .object(DexNativeObject(className: "Lkotlin/time/Instant$Companion;", payload: "Companion"))
+        }
         if fieldName == "INSTANCE", className.hasPrefix("Lkotlinx/serialization/") {
             return .object(DexNativeObject(className: className, payload: className))
         }
@@ -400,11 +403,42 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
              ("Lkotlin/collections/MapsKt__MapsKt;", "emptyMap"):
             return .object(DexNativeObject(className: "Ljava/util/LinkedHashMap;", payload: [String: DexValue]()))
 
+        case ("Lkotlin/text/StringsKt;", "split$default"),
+             ("Lkotlin/text/StringsKt;", "split"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "split$default"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "split"):
+            let s = args.first?.asString ?? ""
+            var delims: [String] = []
+            if args.count > 1, let arr = args[1].asObject as? DexArrayObject {
+                delims = arr.elements.compactMap { $0.asString }
+            } else if args.count > 1, let d = args[1].asString {
+                delims = [d]
+            }
+            let parts: [String]
+            if let delim = delims.first, !delim.isEmpty {
+                parts = s.components(separatedBy: delim)
+            } else {
+                parts = [s]
+            }
+            return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: parts.map { DexValue.string($0) }))
+
         case ("Lkotlinx/serialization/json/JsonElementKt;", "getJsonPrimitive"):
             guard let obj = args.first?.asObject as? DexNativeObject else {
                 return args.first ?? .object(nil)
             }
             return .object(DexNativeObject(className: "Lkotlinx/serialization/json/JsonPrimitive;", payload: obj.payload))
+
+        case ("Lkotlinx/serialization/json/JsonElementKt;", "getLongOrNull"):
+            guard let obj = args.first?.asObject as? DexNativeObject else {
+                return .object(nil)
+            }
+            if let n = obj.payload as? NSNumber {
+                return .object(DexNativeObject(className: "Ljava/lang/Long;", payload: n))
+            }
+            if let s = obj.payload as? String, let val = Int64(s) {
+                return .object(DexNativeObject(className: "Ljava/lang/Long;", payload: NSNumber(value: val)))
+            }
+            return .object(nil)
 
         case ("Lkotlinx/serialization/json/okio/OkioStreamsKt;", "decodeFromBufferedSource"):
             if args.count >= 3,
@@ -721,6 +755,38 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: entries))
             default:
                 break
+            }
+        }
+
+        // kotlin.time.Instant$Companion / Instant
+        if target.className == "Lkotlin/time/Instant$Companion;", methodName == "parseOrNull" {
+            guard let raw = args.first?.asString, !raw.isEmpty else { return .object(nil) }
+            let isoFrac = ISO8601DateFormatter()
+            isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let isoPlain = ISO8601DateFormatter()
+            isoPlain.formatOptions = [.withInternetDateTime]
+            if let date = isoFrac.date(from: raw) ?? isoPlain.date(from: raw) {
+                return .object(DexNativeObject(className: "Lkotlin/time/Instant;", payload: Int64(date.timeIntervalSince1970 * 1000)))
+            }
+            return .object(nil)
+        }
+        if let native = target as? DexNativeObject,
+           target.className == "Lkotlin/time/Instant;",
+           let ms = native.payload as? Int64,
+           methodName == "toEpochMilliseconds"
+        {
+            return .long(ms)
+        }
+
+        // kotlin.Pair and java.util.Map$Entry field getters
+        if let inst = target as? DexClassInstance {
+            if target.className == "Lkotlin/Pair;" {
+                if methodName == "getFirst" { return inst.fields["first"] ?? .object(nil) }
+                if methodName == "getSecond" { return inst.fields["second"] ?? .object(nil) }
+            }
+            if target.className == "Ljava/util/Map$Entry;" {
+                if methodName == "getKey" { return inst.fields["key"] ?? .object(nil) }
+                if methodName == "getValue" { return inst.fields["value"] ?? .object(nil) }
             }
         }
 

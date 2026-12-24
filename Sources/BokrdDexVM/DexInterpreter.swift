@@ -518,12 +518,17 @@ public final class DexInterpreter: @unchecked Sendable {
             case 0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d: // if-eqz..if-lez
                 let val = try getReg(aa)
                 let a = val.asInt
-                let isNull = val.isNull
+                let isZeroOrNull: Bool
+                switch val {
+                case .object(let obj): isZeroOrNull = (obj == nil)
+                case .void: isZeroOrNull = true
+                default: isZeroOrNull = (a == 0)
+                }
                 let offset = Int(Int16(bitPattern: try readInsn(pc + 1)))
                 let cond: Bool
                 switch opcode {
-                case 0x38: cond = isNull || a == 0
-                case 0x39: cond = !isNull && a != 0
+                case 0x38: cond = isZeroOrNull
+                case 0x39: cond = !isZeroOrNull
                 case 0x3a: cond = a < 0
                 case 0x3b: cond = a >= 0
                 case 0x3c: cond = a > 0
