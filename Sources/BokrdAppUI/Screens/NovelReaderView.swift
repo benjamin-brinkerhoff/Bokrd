@@ -238,18 +238,22 @@ public struct NovelReaderView: View {
     }
 
     private func fetchChapterText(_ target: Chapter) async throws -> String {
-        let isNovelApk: Bool = {
+        let packagePath: String? = {
             guard let src = container.loadedNovelSources.first(where: { $0.id == item.sourceId }),
                   let ext = container.installedExtensions.first(where: { $0.packageName == src.pluginId })
-            else { return false }
-            return ext.localPath.lowercased().hasSuffix(".apk")
+            else { return nil }
+            return ext.localPath
         }()
+        let isNativePackage = packagePath.map {
+            let lower = $0.lowercased()
+            return lower.hasSuffix(".apk") || lower.hasSuffix(".jar")
+        } ?? false
         let resolvedId = try await container.ensureSourceLoaded(
             sourceId: item.sourceId,
-            mediaType: isNovelApk ? .novel : item.mediaType
+            mediaType: isNativePackage ? .novel : item.mediaType
         )
-        if isNovelApk {
-            return try await container.dexRuntime.novelChapterText(sourceId: resolvedId, chapter: target)
+        if isNativePackage, let packagePath {
+            return try await container.fetchNovelChapterText(sourceId: resolvedId, chapter: target, localPath: packagePath)
         }
         return try await container.novelRuntime.chapterContent(sourceId: resolvedId, chapter: target)
     }

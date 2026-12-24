@@ -10,6 +10,8 @@ on:
     paths:
       - 'Sources/BokrdJvmHost/**'
       - 'Sources/BokrdExtensionAPI/**'
+      - 'Sources/BokrdAppUI/**'
+      - 'Sources/BokrdRepoDecoder/**'
       - 'jvm-host/**'
       - 'project-plus.yml'
       - '.github/workflows/bokrd-plus-build.yml'

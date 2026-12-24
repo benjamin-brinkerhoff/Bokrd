@@ -83,7 +83,8 @@ let package = Package(
                 "BokrdExtensionAPI",
                 "BokrdRepoDecoder",
                 "BokrdAndroidShims",
-                "BokrdNovelJS"
+                "BokrdNovelJS",
+                "BokrdJvmHost"
             ]
         ),
         .testTarget(

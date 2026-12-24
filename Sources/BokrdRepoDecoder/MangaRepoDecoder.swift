@@ -25,6 +25,7 @@ public struct MangaRepoEntry: Codable, Equatable, Hashable, Sendable {
     public var nsfw: Int
     public var sources: [MangaRepoSource]
     public var apkDownloadUrl: URL?
+    public var jarDownloadUrl: URL?
     public var iconUrl: URL?
 
     public var isNsfw: Bool { nsfw != 0 }
@@ -39,6 +40,7 @@ public struct MangaRepoEntry: Codable, Equatable, Hashable, Sendable {
         nsfw: Int = 0,
         sources: [MangaRepoSource] = [],
         apkDownloadUrl: URL? = nil,
+        jarDownloadUrl: URL? = nil,
         iconUrl: URL? = nil
     ) {
         self.name = name
@@ -50,6 +52,7 @@ public struct MangaRepoEntry: Codable, Equatable, Hashable, Sendable {
         self.nsfw = nsfw
         self.sources = sources
         self.apkDownloadUrl = apkDownloadUrl
+        self.jarDownloadUrl = jarDownloadUrl
         self.iconUrl = iconUrl
     }
 
@@ -70,6 +73,7 @@ public enum MangaRepoDecoder {
             return store.extensions.map { ext in
                 let firstSource = ext.sources.first
                 let apkURL = resolveURL(ext.resources.apkUrl, base: base, defaultFolder: "apk")
+                let jarURL = ext.resources.jarUrl.flatMap { resolveURL($0, base: base, defaultFolder: "jar") }
                 let iconURL = resolveURL(ext.resources.iconUrl, base: base, defaultFolder: "icon")
                 return MangaRepoEntry(
                     name: ext.name,
@@ -83,6 +87,7 @@ public enum MangaRepoDecoder {
                         MangaRepoSource(name: $0.name, lang: $0.language, id: String($0.id), baseUrl: $0.homeUrl)
                     },
                     apkDownloadUrl: apkURL,
+                    jarDownloadUrl: jarURL,
                     iconUrl: iconURL
                 )
             }

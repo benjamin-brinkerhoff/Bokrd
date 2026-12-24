@@ -7,6 +7,7 @@ import BokrdExtensionAPI
 import BokrdRepoDecoder
 import BokrdAndroidShims
 import BokrdNovelJS
+import BokrdJvmHost
 
 public struct CloudflareChallengeRequest: Identifiable, Sendable {
     public let id = UUID()
@@ -22,6 +23,9 @@ public final class AppContainer: ObservableObject {
     public let backupService: BackupService
 
     public let dexRuntime: DexExtensionRuntime
+    #if BOKRD_PLUS_JVM
+    public let jvmRuntime: JvmExtensionRuntime
+    #endif
     public let artStubRuntime = ArtJitRuntimeStub()
     public let novelRuntime: NovelJSRuntime
 
@@ -77,7 +81,29 @@ public final class AppContainer: ObservableObject {
     }
 
     public var activeMangaRuntime: any ExtensionRuntime {
-        preferences.preferEnhancedArtRuntime ? artStubRuntime : dexRuntime
+        #if BOKRD_PLUS_JVM
+        return preferences.preferEnhancedArtRuntime ? artStubRuntime : jvmRuntime
+        #else
+        return preferences.preferEnhancedArtRuntime ? artStubRuntime : dexRuntime
+        #endif
+    }
+
+    public func runtime(for packageURL: URL) -> any ExtensionRuntime {
+        #if BOKRD_PLUS_JVM
+        if packageURL.pathExtension.lowercased() == "jar" {
+            return jvmRuntime
+        }
+        #endif
+        return dexRuntime
+    }
+
+    public func fetchNovelChapterText(sourceId: Int64, chapter: Chapter, localPath: String) async throws -> String {
+        #if BOKRD_PLUS_JVM
+        if localPath.lowercased().hasSuffix(".jar") {
+            return try await jvmRuntime.novelChapterText(sourceId: sourceId, chapter: chapter)
+        }
+        #endif
+        return try await dexRuntime.novelChapterText(sourceId: sourceId, chapter: chapter)
     }
 
     public init(database: DatabaseManager? = nil) {
@@ -95,6 +121,9 @@ public final class AppContainer: ObservableObject {
         self.extensionRepository = ExtensionRepository(db: resolvedDB)
         self.backupService = BackupService(library: libraryRepository, extensions: extensionRepository)
         self.dexRuntime = DexExtensionRuntime()
+        #if BOKRD_PLUS_JVM
+        self.jvmRuntime = JvmExtensionRuntime()
+        #endif
         self.novelRuntime = NovelJSRuntime()
 
         if let data = UserDefaults.standard.data(forKey: "bokrd.aurora.preferences"),
@@ -203,7 +232,14 @@ public final class AppContainer: ObservableObject {
     }
 
     public func installMangaExtension(_ entry: MangaRepoEntry) async {
-        guard let url = entry.apkDownloadUrl else {
+        #if BOKRD_PLUS_JVM
+        let downloadURL = entry.jarDownloadUrl ?? entry.apkDownloadUrl
+        let fileExt = (entry.jarDownloadUrl != nil) ? "jar" : "apk"
+        #else
+        let downloadURL = entry.apkDownloadUrl
+        let fileExt = "apk"
+        #endif
+        guard let url = downloadURL else {
             activeErrorMessage = "No download URL available for \(entry.name)."
             return
         }
@@ -216,7 +252,7 @@ public final class AppContainer: ObservableObject {
                 throw ExtensionError.networkError(http.statusCode, "Download failed for \(entry.name)")
             }
 
-            let localURL = extensionsDirectory().appendingPathComponent("\(entry.pkg).apk")
+            let localURL = extensionsDirectory().appendingPathComponent("\(entry.pkg).\(fileExt)")
             try data.write(to: localURL, options: .atomic)
 
             let ext = InstalledExtension(
@@ -261,7 +297,12 @@ public final class AppContainer: ObservableObject {
     }
 
     public func installNovelPlugin(_ entry: NovelRepoEntry) async {
-        guard let url = entry.resolvedPluginUrl else {
+        #if BOKRD_PLUS_JVM
+        let downloadURL = entry.resolvedJarUrl ?? entry.resolvedPluginUrl
+        #else
+        let downloadURL = entry.resolvedPluginUrl
+        #endif
+        guard let url = downloadURL else {
             activeErrorMessage = "No download URL available for \(entry.name)."
             return
         }
@@ -305,6 +346,8 @@ public final class AppContainer: ObservableObject {
             )
             if extName.lowercased() == "js" {
                 _ = try? await novelRuntime.loadPlugin(from: localURL, metadata: loaded)
+            } else if extName.lowercased() == "jar" {
+                savedLogInfo("Saved novel JAR extension \(entry.name) — trusting & loading via Bokrd+ JVM runtime.")
             } else if extName.lowercased() == "apk" {
                 // NovelSourcery (index.pb) ships Android APKs; queue for DEX runtime trust/load.
                 savedLogInfo("Saved novel APK extension \(entry.name) — trusting & loading via DEX runtime.")
@@ -329,8 +372,8 @@ public final class AppContainer: ObservableObject {
         logDiagnostic(message)
     }
 
-    /// Ensures a persisted source's backing `.js` or `.apk` is loaded into its runtime before querying it,
-    /// returning the actual runtime `sourceId` (important when an APK's internal `getId()` differs from the index hash).
+    /// Ensures a persisted source's backing `.js`, `.apk`, or `.jar` is loaded into its runtime before querying it,
+    /// returning the actual runtime `sourceId` (important when an extension's internal `getId()` differs from the index hash).
     @discardableResult
     public func ensureSourceLoaded(sourceId: Int64, mediaType: MediaType) async throws -> Int64 {
         if mediaType == .novel {
@@ -345,7 +388,7 @@ public final class AppContainer: ObservableObject {
                 _ = try await novelRuntime.loadPlugin(from: url, metadata: src)
                 return sourceId
             } else {
-                let loaded = try await activeMangaRuntime.loadExtension(from: url)
+                let loaded = try await runtime(for: url).loadExtension(from: url)
                 if let match = loaded.first(where: { $0.id == sourceId }) ?? loaded.first {
                     return match.id
                 }
@@ -357,9 +400,9 @@ public final class AppContainer: ObservableObject {
             else { return sourceId }
             let url = URL(fileURLWithPath: ext.localPath)
             guard FileManager.default.fileExists(atPath: url.path) else {
-                throw ExtensionError.malformedPackage("Missing local APK file for \(ext.name). Please reinstall it.")
+                throw ExtensionError.malformedPackage("Missing local package file for \(ext.name). Please reinstall it.")
             }
-            let loaded = try await activeMangaRuntime.loadExtension(from: url)
+            let loaded = try await runtime(for: url).loadExtension(from: url)
             if let match = loaded.first(where: { $0.id == sourceId }) ?? loaded.first {
                 return match.id
             }
@@ -390,12 +433,13 @@ public final class AppContainer: ObservableObject {
                 return
             }
 
-            if localURL.pathExtension.lowercased() == "apk" {
-                let runtime = activeMangaRuntime
+            let fileExt = localURL.pathExtension.lowercased()
+            if fileExt == "apk" || fileExt == "jar" {
+                let targetRuntime = runtime(for: localURL)
                 let extName = ext.name
                 Task.detached(priority: .userInitiated) { [weak self] in
                     do {
-                        let sources = try await runtime.loadExtension(from: localURL)
+                        let sources = try await targetRuntime.loadExtension(from: localURL)
                         await MainActor.run {
                             guard let self else { return }
                             for src in sources where !self.loadedMangaSources.contains(where: { $0.id == src.id }) {

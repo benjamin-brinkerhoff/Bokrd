@@ -10,6 +10,7 @@ public struct NovelRepoEntry: Codable, Equatable, Hashable, Sendable {
     public var url: String
     public var iconUrl: String?
     public var resolvedPluginUrl: URL?
+    public var resolvedJarUrl: URL?
 
     public init(
         id: String,
@@ -19,7 +20,8 @@ public struct NovelRepoEntry: Codable, Equatable, Hashable, Sendable {
         version: String,
         url: String,
         iconUrl: String? = nil,
-        resolvedPluginUrl: URL? = nil
+        resolvedPluginUrl: URL? = nil,
+        resolvedJarUrl: URL? = nil
     ) {
         self.id = id
         self.name = name
@@ -29,6 +31,7 @@ public struct NovelRepoEntry: Codable, Equatable, Hashable, Sendable {
         self.url = url
         self.iconUrl = iconUrl
         self.resolvedPluginUrl = resolvedPluginUrl
+        self.resolvedJarUrl = resolvedJarUrl
     }
 
     enum CodingKeys: String, CodingKey {
@@ -50,6 +53,7 @@ public enum NovelRepoDecoder {
                 let firstSource = ext.sources.first
                 let targetUrl = (!ext.resources.apkUrl.isEmpty ? ext.resources.apkUrl : (ext.resources.jarUrl ?? ""))
                 let resolved = resolveURL(targetUrl, base: base)
+                let resolvedJar = ext.resources.jarUrl.flatMap { resolveURL($0, base: base) }
                 let resolvedIcon = resolveURL(ext.resources.iconUrl, base: base)?.absoluteString
                 return NovelRepoEntry(
                     id: ext.packageName,
@@ -59,7 +63,8 @@ public enum NovelRepoDecoder {
                     version: ext.versionName,
                     url: targetUrl,
                     iconUrl: resolvedIcon,
-                    resolvedPluginUrl: resolved
+                    resolvedPluginUrl: resolved,
+                    resolvedJarUrl: resolvedJar
                 )
             }
         }
