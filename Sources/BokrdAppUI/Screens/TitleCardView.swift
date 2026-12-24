@@ -108,7 +108,7 @@ public struct TitleCardView: View {
                         if let first = sortedChapters.first {
                             NavigationLink {
                                 if currentItem.mediaType == .novel || isNovelApkSource {
-                                    NovelReaderView(item: currentItem, chapter: first)
+                                    NovelReaderView(item: currentItem, chapter: first, allChapters: sortedChapters)
                                 } else {
                                     MangaReaderView(item: currentItem, chapter: first)
                                 }
@@ -236,7 +236,7 @@ public struct TitleCardView: View {
                                     HStack {
                                         NavigationLink {
                                             if currentItem.mediaType == .novel || isNovelApkSource {
-                                                NovelReaderView(item: currentItem, chapter: ch)
+                                                NovelReaderView(item: currentItem, chapter: ch, allChapters: sortedChapters)
                                             } else {
                                                 MangaReaderView(item: currentItem, chapter: ch)
                                             }
@@ -276,10 +276,13 @@ public struct TitleCardView: View {
             if let refreshed = try? container.libraryRepository.fetchMediaItem(id: item.id) {
                 currentItem = refreshed
             }
-            chapters = (try? container.libraryRepository.fetchChapters(mediaItemId: item.id)) ?? []
+            let dbChapters = (try? container.libraryRepository.fetchChapters(mediaItemId: item.id)) ?? []
+            if dbChapters.count >= chapters.count {
+                chapters = dbChapters
+            }
         }
         .task {
-            if chapters.isEmpty {
+            if chapters.count <= 1 {
                 await fetchRemoteDetailsAndChapters()
             }
         }
@@ -316,6 +319,10 @@ public struct TitleCardView: View {
                 }
                 let fetched = try await container.novelRuntime.chapters(sourceId: resolvedId, item: currentItem)
                 chapters = fetched
+            }
+            if !chapters.isEmpty {
+                try? container.libraryRepository.upsertMediaItem(currentItem)
+                try? container.libraryRepository.upsertChapters(chapters)
             }
         } catch let extErr as ExtensionError {
             if case .cloudflareRequired = extErr {
