@@ -28,6 +28,8 @@ jobs:
     env:
       OPENJDK_REV: ad8bb1b065bf230d193a1dfd0ebd39a8b1fedf53
       OPENJDK_SHA256: 60077ba3cdc9f9ce6931488b6b1b4cdb15a904a9583512c4bfb3906090b81164
+      BUILD_JDK_URL: https://github.com/adoptium/temurin26-binaries/releases/download/jdk-26%2B35/OpenJDK26U-jdk_aarch64_mac_hotspot_26_35.tar.gz
+      BUILD_JDK_SHA256: 596ba026474808b75e934aa8c32cf9b340fafc455d06f366ede4f2932f206eb1
       LIBFFI_URL: https://github.com/openjdk-mobile/ios-tools/releases/download/libffi-build/libffi-ios.zip
       LIBFFI_SHA256: 4f39fd1d53fbd69d1bdbd915413077d130daa3f6792d1b3a03a690a9cbd4dea3
       WORK_DIR: /tmp/bokrd-jvm-work
@@ -48,8 +50,9 @@ jobs:
         with:
           path: |
             /tmp/bokrd-jvm-work/mobile.tar.gz
+            /tmp/bokrd-jvm-work/build-jdk-26.tar.gz
             /tmp/bokrd-jvm-work/libffi-ios.zip
-          key: bokrd-openjdk-src-${{ env.OPENJDK_REV }}
+          key: bokrd-openjdk-src-${{ env.OPENJDK_REV }}-jdk26
 
       - name: Download and verify pinned sources
         run: |
@@ -60,14 +63,20 @@ jobs:
           fi
           echo "${OPENJDK_SHA256}  $WORK_DIR/mobile.tar.gz" | shasum -a 256 -c -
 
+          if [ ! -f "$WORK_DIR/build-jdk-26.tar.gz" ]; then
+            curl -sSL -o "$WORK_DIR/build-jdk-26.tar.gz" "$BUILD_JDK_URL"
+          fi
+          echo "${BUILD_JDK_SHA256}  $WORK_DIR/build-jdk-26.tar.gz" | shasum -a 256 -c -
+
           if [ ! -f "$WORK_DIR/libffi-ios.zip" ]; then
             curl -sSL -o "$WORK_DIR/libffi-ios.zip" "$LIBFFI_URL"
           fi
           echo "${LIBFFI_SHA256}  $WORK_DIR/libffi-ios.zip" | shasum -a 256 -c -
 
-          rm -rf "$WORK_DIR/mobile" "$WORK_DIR/libffi"
-          mkdir -p "$WORK_DIR/mobile" "$WORK_DIR/libffi"
+          rm -rf "$WORK_DIR/mobile" "$WORK_DIR/build-jdk-26" "$WORK_DIR/libffi"
+          mkdir -p "$WORK_DIR/mobile" "$WORK_DIR/build-jdk-26" "$WORK_DIR/libffi"
           tar -xzf "$WORK_DIR/mobile.tar.gz" -C "$WORK_DIR/mobile" --strip-components=1
+          tar -xzf "$WORK_DIR/build-jdk-26.tar.gz" -C "$WORK_DIR/build-jdk-26" --strip-components=1
           unzip -q "$WORK_DIR/libffi-ios.zip" -d "$WORK_DIR/libffi"
           ls -la "$WORK_DIR/libffi"
 
@@ -79,6 +88,11 @@ jobs:
           cd "$WORK_DIR/mobile"
           SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
           MAC_SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
+          BUILD_JDK="$(find "$WORK_DIR/build-jdk-26" -maxdepth 3 -type d -name Home | head -n 1)"
+          if [ -z "$BUILD_JDK" ] || [ ! -d "$BUILD_JDK" ]; then
+            echo "Could not locate JDK 26 Contents/Home" >&2
+            exit 1
+          fi
           FFI_ROOT="$(find "$WORK_DIR/libffi" -maxdepth 4 -name 'ffi.h' -exec dirname {} \; | head -n 1)"
           if [ -z "$FFI_ROOT" ] || [ ! -d "$FFI_ROOT" ]; then
             echo "Could not locate libffi headers" >&2
@@ -95,7 +109,7 @@ jobs:
             --with-conf-name=ios-aarch64-zero-release \
             --disable-warnings-as-errors \
             --with-boot-jdk="$BOOT_JDK" \
-            --with-build-jdk="$BOOT_JDK" \
+            --with-build-jdk="$BUILD_JDK" \
             --openjdk-target=aarch64-macos-ios \
             --with-sysroot="$SDK_PATH" \
             --with-libffi-include="$FFI_ROOT" \
