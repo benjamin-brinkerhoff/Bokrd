@@ -311,7 +311,71 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
         case ("Lkotlin/text/StringsKt;", "trim"),
              ("Lkotlin/text/StringsKt__StringsKt;", "trim"):
             let s = args.first?.asString ?? ""
+            if args.count > 1, let arr = args[1].asObject as? DexArrayObject {
+                let chars = arr.elements.compactMap { UnicodeScalar(Int($0.asInt)) }
+                let set = CharacterSet(chars)
+                return .string(s.trimmingCharacters(in: set))
+            }
             return .string(s.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        case ("Lkotlin/text/StringsKt;", "substringAfterLast"),
+             ("Lkotlin/text/StringsKt;", "substringAfterLast$default"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "substringAfterLast"),
+             ("Lkotlin/text/StringsKt__StringsKt;", "substringAfterLast$default"):
+            let s = args.first?.asString ?? ""
+            guard args.count > 1 else { return .string(s) }
+            let delim: String
+            if let ds = args[1].asString {
+                delim = ds
+            } else if let scalar = UnicodeScalar(Int(args[1].asInt)) {
+                delim = String(scalar)
+            } else {
+                delim = "/"
+            }
+            if let range = s.range(of: delim, options: .backwards) {
+                return .string(String(s[range.upperBound...]))
+            }
+            return .string(s)
+
+        case ("Lkotlin/collections/CollectionsKt;", "toSet"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "toSet"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return .object(DexNativeObject(className: "Ljava/util/HashSet;", payload: list.compactMap { $0.asString }))
+            }
+            if let strs = (args.first?.asObject as? DexNativeObject)?.payload as? [String] {
+                return .object(DexNativeObject(className: "Ljava/util/HashSet;", payload: strs))
+            }
+            return .object(DexNativeObject(className: "Ljava/util/HashSet;", payload: [String]()))
+
+        case ("Lkotlin/collections/CollectionsKt;", "maxWithOrThrow"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "maxWithOrThrow"):
+            if let list = (args.first?.asObject as? DexNativeObject)?.payload as? [DexValue] {
+                return list.first ?? .object(nil)
+            }
+            return .object(nil)
+
+        case ("Lkotlin/collections/CollectionsKt;", "sortedWith"),
+             ("Lkotlin/collections/CollectionsKt___CollectionsKt;", "sortedWith"):
+            return args.first ?? .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: [DexValue]()))
+
+        case ("Lkotlin/collections/MapsKt;", "mapCapacity"),
+             ("Lkotlin/collections/MapsKt__MapsJVMKt;", "mapCapacity"):
+            return .int(max(16, args.first?.asInt ?? 16))
+
+        case ("Lkotlin/ranges/RangesKt;", "coerceAtLeast"),
+             ("Lkotlin/ranges/RangesKt___RangesKt;", "coerceAtLeast"):
+            let a = args.first?.asInt ?? 0
+            let b = args.count > 1 ? args[1].asInt : 0
+            return .int(max(a, b))
+
+        case ("Lkotlin/TuplesKt;", "to"):
+            let pair = DexClassInstance(className: "Lkotlin/Pair;")
+            if args.count >= 1 { pair.fields["first"] = args[0] }
+            if args.count >= 2 { pair.fields["second"] = args[1] }
+            return .object(pair)
+
+        case ("Ljava/lang/Float;", "valueOf"):
+            return args.first ?? .float(0)
 
         case ("Lkotlin/text/StringsKt;", "removePrefix"),
              ("Lkotlin/text/StringsKt__StringsKt;", "removePrefix"):
@@ -449,7 +513,20 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
            var buffer = native.payload as? String
         {
             if methodName == "append", let arg = args.first {
-                buffer.append(arg.asString ?? String(arg.asInt))
+                switch arg {
+                case .int(let v): buffer.append(String(v))
+                case .long(let v): buffer.append(String(v))
+                case .float(let v): buffer.append(String(v))
+                case .double(let v): buffer.append(String(v))
+                case .object(let obj):
+                    if let s = (obj as? DexNativeObject)?.payload as? String {
+                        buffer.append(s)
+                    } else if let n = (obj as? DexNativeObject)?.payload as? NSNumber {
+                        buffer.append(n.stringValue)
+                    }
+                case .void:
+                    break
+                }
                 native.payload = buffer
                 return .object(native)
             }
@@ -552,6 +629,9 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 return .int(Int32(set.count))
             case "isEmpty":
                 return .bool(set.isEmpty)
+            case "contains":
+                let s = args.first?.asString ?? ""
+                return .bool(set.contains(s))
             case "iterator":
                 let iter = DexListIterator(items: set.map { .string($0) })
                 return .object(DexNativeObject(className: "Ljava/util/Iterator;", payload: iter))
@@ -631,6 +711,14 @@ public final class ShimRegistry: NativeClassBridge, @unchecked Sendable {
                 return .object(nil)
             case "size":
                 return .int(Int32(map.count))
+            case "entrySet":
+                let entries: [DexValue] = map.map { k, v in
+                    let entry = DexClassInstance(className: "Ljava/util/Map$Entry;")
+                    entry.fields["key"] = .string(k)
+                    entry.fields["value"] = v
+                    return .object(entry)
+                }
+                return .object(DexNativeObject(className: "Ljava/util/ArrayList;", payload: entries))
             default:
                 break
             }
