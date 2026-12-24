@@ -41,7 +41,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         LIBRARY_SEARCH_PATHS: "$(inherited) $(PROJECT_DIR)/build/jvm-runtime/lib"
         HEADER_SEARCH_PATHS: "$(inherited) $(PROJECT_DIR)/jvm-host/native $(PROJECT_DIR)/build/jvm-runtime/include $(PROJECT_DIR)/build/jvm-runtime/include/ios"
-        OTHER_LDFLAGS: "$(inherited) -lbokrd-jvm -lc++ -lz -liconv -framework CoreFoundation -framework Security"
+        OTHER_LDFLAGS: "$(inherited) -force_load $(PROJECT_DIR)/build/jvm-runtime/lib/libbokrd-jvm.a -lc++ -lz -liconv -framework CoreFoundation -framework Security"
     dependencies:
       - package: BokrdKit
         product: BokrdDomain

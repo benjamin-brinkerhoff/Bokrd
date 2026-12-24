@@ -34,6 +34,9 @@ jobs:
       LIBFFI_SHA256: 4f39fd1d53fbd69d1bdbd915413077d130daa3f6792d1b3a03a690a9cbd4dea3
       WORK_DIR: /tmp/bokrd-jvm-work
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Set up JDK 24
         id: jdk
         uses: actions/setup-java@v5
@@ -80,11 +83,27 @@ jobs:
           unzip -q "$WORK_DIR/libffi-ios.zip" -d "$WORK_DIR/libffi"
           ls -la "$WORK_DIR/libffi"
 
-      - name: Configure and build OpenJDK Mobile Zero (ios-aarch64)
+      - name: Apply Kototoro iOS embedding patches to OpenJDK Mobile
+        run: |
+          set -euo pipefail
+          python3 -c '
+          import sys
+          sys.path.insert(0, "jvm-host/scripts")
+          import importlib.util
+          spec = importlib.util.spec_from_file_location("openjdk_ios", "jvm-host/scripts/openjdk-ios.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          mod.patch("/tmp/bokrd-jvm-work/mobile")
+          mod.patch_platform_properties("/tmp/bokrd-jvm-work/mobile")
+          print("Applied openjdk-ios.py patches successfully.")
+          '
+
+      - name: Configure and build OpenJDK Mobile Zero (ios-aarch64) with static JNI symbol table
         env:
           BOOT_JDK: ${{ steps.jdk.outputs.path }}
         run: |
           set -euo pipefail
+          REPO_DIR="$PWD"
           cd "$WORK_DIR/mobile"
           SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
           MAC_SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
@@ -118,6 +137,27 @@ jobs:
             --with-extra-cxxflags="$TARGET_FLAGS" \
             --with-extra-ldflags="$TARGET_FLAGS" \
             --with-cups-include="$MAC_SDK_PATH/usr/include"
+          make LOG=info CONF=ios-aarch64-zero-release static-libs-image
+
+          # Pass 2: generate static JNI/JVM symbol lookup table from built libraries and relink libjvm.a
+          python3 -c "
+          import importlib.util, pathlib
+          spec = importlib.util.spec_from_file_location('openjdk_ios', '${REPO_DIR}/jvm-host/scripts/openjdk-ios.py')
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          lib_dir = pathlib.Path('/tmp/bokrd-jvm-work/mobile/build/ios-aarch64-zero-release/images/static-libs/lib')
+          libs = [
+              lib_dir / 'zero' / 'libjvm.a',
+              lib_dir / 'libverify.a',
+              lib_dir / 'libjava.a',
+              lib_dir / 'libzip.a',
+              lib_dir / 'libnet.a',
+              lib_dir / 'libnio.a',
+              lib_dir / 'libjimage.a',
+          ]
+          count = mod.generate_symbols('/tmp/bokrd-jvm-work/mobile', libs)
+          print(f'Generated bokrd_symbols.cpp with {count} static JNI/JVM entries.')
+          "
           make LOG=info CONF=ios-aarch64-zero-release static-libs-image
 
       - name: Package static libraries and headers
