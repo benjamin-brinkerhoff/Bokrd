@@ -15,6 +15,17 @@ public struct TitleCardView: View {
     @State private var isLoadingChapters: Bool = false
     @State private var chapterError: String?
     @State private var copiedTrace: Bool = false
+    @State private var sortAscending: Bool = true
+
+    private var sortedChapters: [Chapter] {
+        let base = chapters.sorted { a, b in
+            if a.chapterNumber >= 0 && b.chapterNumber >= 0 && a.chapterNumber != b.chapterNumber {
+                return a.chapterNumber < b.chapterNumber
+            }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
+        return sortAscending ? base : base.reversed()
+    }
 
     public init(item: MediaItem) {
         self.item = item
@@ -155,11 +166,18 @@ public struct TitleCardView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 10) {
-                            HStack {
+                            HStack(spacing: 14) {
                                 Text("Chapters (\(chapters.count))")
                                     .font(.headline)
                                     .foregroundStyle(.white)
                                 Spacer()
+                                Button {
+                                    sortAscending.toggle()
+                                } label: {
+                                    Image(systemName: sortAscending ? "arrow.up" : "arrow.down")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(AuroraTheme.accentSecondary)
+                                }
                                 Button {
                                     Task { await fetchRemoteDetailsAndChapters() }
                                 } label: {
@@ -207,7 +225,7 @@ public struct TitleCardView: View {
                                     .font(.footnote)
                                     .foregroundStyle(AuroraTheme.textSecondary)
                             } else {
-                                ForEach(chapters) { ch in
+                                ForEach(sortedChapters) { ch in
                                     HStack {
                                         NavigationLink {
                                             if currentItem.mediaType == .manga {

@@ -488,6 +488,15 @@ public final class AppContainer: ObservableObject {
     public func recordReadingSession(item: MediaItem, chapter: Chapter, durationSeconds: Int = 60, progress: Int = 0, completed: Bool = false) {
         guard !incognitoMode else { return }
         do {
+            if (try? libraryRepository.fetchMediaItem(id: item.id)) == nil {
+                var toSave = item
+                toSave.inLibrary = false
+                try libraryRepository.saveMediaItem(toSave)
+            }
+            let existingChapters = (try? libraryRepository.fetchChapters(mediaItemId: item.id)) ?? []
+            if !existingChapters.contains(where: { $0.id == chapter.id }) {
+                try libraryRepository.saveChapters([chapter], for: item.id)
+            }
             try libraryRepository.updateChapterProgress(chapterId: chapter.id, lastPageRead: progress, read: completed || chapter.read)
             try libraryRepository.recordHistory(HistoryEntry(chapterId: chapter.id, mediaItemId: item.id, readAt: Date(), durationSeconds: durationSeconds))
             reloadAll()

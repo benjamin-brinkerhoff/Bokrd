@@ -74,10 +74,25 @@ public struct NovelReaderView: View {
             isLoading = true
             defer { isLoading = false }
             do {
-                contentText = try await container.novelRuntime.chapterContent(sourceId: item.sourceId, chapter: chapter)
-                container.recordReadingSession(item: item, chapter: chapter, durationSeconds: 120, progress: 100, completed: true)
+                let resolvedId = try await container.ensureSourceLoaded(sourceId: item.sourceId, mediaType: item.mediaType)
+                let isNovelApk: Bool = {
+                    guard item.mediaType == .novel,
+                          let src = container.loadedNovelSources.first(where: { $0.id == item.sourceId }),
+                          let ext = container.installedExtensions.first(where: { $0.packageName == src.pluginId })
+                    else { return false }
+                    return ext.localPath.lowercased().hasSuffix(".apk")
+                }()
+                if isNovelApk {
+                    contentText = try await container.dexRuntime.novelChapterText(sourceId: resolvedId, chapter: chapter)
+                } else {
+                    contentText = try await container.novelRuntime.chapterContent(sourceId: resolvedId, chapter: chapter)
+                }
+                if !contentText.isEmpty {
+                    container.recordReadingSession(item: item, chapter: chapter, durationSeconds: 120, progress: 100, completed: true)
+                }
             } catch {
-                container.handleError(error)
+                contentText = "Failed to load chapter:\n\n\(error.localizedDescription)"
+                container.logDiagnostic("NovelReader [\(chapter.name)]: \(error.localizedDescription)")
             }
         }
     }

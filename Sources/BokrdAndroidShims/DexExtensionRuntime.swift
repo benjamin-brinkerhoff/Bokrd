@@ -244,7 +244,7 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
             throw ExtensionError.parseError("Chapters returned \(cls) (fields: \(fieldKeys)) instead of chapter list. Trace: \(trace)")
         }
 
-        return rawList.compactMap { val -> Chapter? in
+        let mapped = rawList.compactMap { val -> Chapter? in
             guard let inst = val.asObject as? DexClassInstance,
                   let url = inst.fields["url"]?.asString,
                   let name = inst.fields["name"]?.asString
@@ -259,6 +259,12 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
                 chapterNumber: num,
                 scanlator: scanlator
             )
+        }
+        return mapped.sorted { a, b in
+            if a.chapterNumber >= 0 && b.chapterNumber >= 0 && a.chapterNumber != b.chapterNumber {
+                return a.chapterNumber < b.chapterNumber
+            }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
         }
     }
 
@@ -308,6 +314,41 @@ public final class DexExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
             let imageUrl = inst.fields["imageUrl"]?.asString
             return MangaPage(index: idx, url: url, imageUrl: imageUrl)
         }
+    }
+
+    /// Fetches text/HTML content for a novel chapter from a DEX/APK novel extension (`getPageList` + `fetchPageText`).
+    public func novelChapterText(sourceId: Int64, chapter: Chapter) async throws -> String {
+        let entry = try requireSource(sourceId)
+        entry.vm.resetBudget()
+        entry.shims.currentSourceId = sourceId
+
+        let sChapter = DexClassInstance(className: "Leu/kanade/tachiyomi/source/model/SChapterImpl;")
+        sChapter.fields["url"] = .string(chapter.url)
+        sChapter.fields["name"] = .string(chapter.name)
+
+        let pageListVal = try await invokeSuspend(
+            entry: entry,
+            methodName: "getPageList",
+            descriptor: "(Leu/kanade/tachiyomi/source/model/SChapter;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;",
+            args: [.object(sChapter)]
+        )
+        guard let list = (pageListVal.asObject as? DexNativeObject)?.payload as? [DexValue],
+              let firstPage = list.first?.asObject
+        else {
+            throw ExtensionError.parseError("No page returned for novel chapter.")
+        }
+
+        let textVal = try await invokeSuspend(
+            entry: entry,
+            methodName: "fetchPageText",
+            descriptor: "(Leu/kanade/tachiyomi/source/model/Page;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;",
+            args: [.object(firstPage)]
+        )
+        if let text = textVal.asString, !text.isEmpty {
+            return text
+        }
+        let desc = textVal.asObject?.className ?? "nil"
+        throw ExtensionError.parseError("fetchPageText returned \(desc). Trace: \(entry.vm.formattedTrace())")
     }
 
     private func executeCatalogueCall(
