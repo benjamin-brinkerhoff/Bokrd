@@ -4,11 +4,14 @@ name: Build OpenJDK Mobile Zero Runtime (Bokrd+)
 # and publishes it as a prebuilt GitHub Release asset (`jvm-runtime-v1`).
 # Normal Bokrd+ builds download this artifact in seconds instead of rebuilding OpenJDK every push.
 on:
+  push:
+    branches: [ feat/bokrd-v1 ]
+    paths: [ '.github/workflows/build-jvm-runtime.yml' ]
   workflow_dispatch:
     inputs:
       release_tag:
         description: Release tag to publish the prebuilt JVM runtime under
-        required: true
+        required: false
         default: jvm-runtime-v1
         type: string
 
@@ -119,7 +122,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="${{ github.event.inputs.release_tag }}"
+          TAG="${{ github.event.inputs.release_tag || 'jvm-runtime-v1' }}"
           TARBALL="$WORK_DIR/openjdk-mobile-ios-arm64-zero.tar.gz"
           NOTES="Prebuilt OpenJDK Mobile Zero static libs for **Bokrd+** (ios-aarch64, headless, no JIT required).
 
