@@ -7,6 +7,7 @@ import BokrdExtensionAPI
 /// Loads compiled `.jar` extensions (such as NovelSourcery/Tsundoku and Mihon extensions)
 /// using isolated `URLClassLoader` instances via `JvmRuntimeBridge`.
 public final class JvmExtensionRuntime: ExtensionRuntime, @unchecked Sendable {
+    public let runtimeMode: ExtensionRuntimeMode = .jvmZero
     private let bridge: JvmRuntimeBridge
     private let lock = NSLock()
     private var loadedSources: [Int64: LoadedMangaSource] = [:]

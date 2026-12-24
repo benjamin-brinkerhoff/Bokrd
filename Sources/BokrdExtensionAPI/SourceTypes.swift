@@ -3,11 +3,13 @@ import BokrdDomain
 
 public enum ExtensionRuntimeMode: String, Codable, CaseIterable, Sendable {
     case standardInterpreter
+    case jvmZero
     case artEnhancedUnavailable
 
     public var displayName: String {
         switch self {
         case .standardInterpreter: return "Standard (No-JIT Interpreter)"
+        case .jvmZero: return "Bokrd+ (Embedded OpenJDK Zero JVM)"
         case .artEnhancedUnavailable: return "Enhanced (ART/JIT — Coming Soon)"
         }
     }

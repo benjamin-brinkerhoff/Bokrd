@@ -14,7 +14,11 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: App
+      - path: jvm-host/native
       - path: build/jvm-resources/jre
+        buildPhase: resources
+        type: folder
+      - path: build/jvm-resources/lib
         buildPhase: resources
         type: folder
       - path: build/jvm-resources/bokrd-jvm-host.jar
@@ -27,15 +31,17 @@ targets:
         MARKETING_VERSION: "0.1.1"
         CURRENT_PROJECT_VERSION: "44"
         SWIFT_VERSION: "5.10"
+        CLANG_CXX_LANGUAGE_STANDARD: "c++17"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) BOKRD_PLUS_JVM"
+        GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) BOKRD_HAS_JVM=1"
         INFOPLIST_FILE: App/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         LIBRARY_SEARCH_PATHS: "$(inherited) $(PROJECT_DIR)/build/jvm-runtime/lib"
-        HEADER_SEARCH_PATHS: "$(inherited) $(PROJECT_DIR)/build/jvm-runtime/include"
-        OTHER_LDFLAGS: "$(inherited) -lc++ -lz -liconv -framework CoreFoundation -framework Security"
+        HEADER_SEARCH_PATHS: "$(inherited) $(PROJECT_DIR)/jvm-host/native $(PROJECT_DIR)/build/jvm-runtime/include $(PROJECT_DIR)/build/jvm-runtime/include/ios"
+        OTHER_LDFLAGS: "$(inherited) -lbokrd-jvm -lc++ -lz -liconv -framework CoreFoundation -framework Security"
     dependencies:
       - package: BokrdKit
         product: BokrdDomain

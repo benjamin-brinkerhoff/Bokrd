@@ -4,13 +4,16 @@ import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Entry point invoked from Swift (BokrdJvmHost) over JNI inside Bokrd+.
  *
  * Isolates each installed third-party extension JAR in its own URLClassLoader
- * and exchanges UTF-8 JSON payloads with Swift so the JNI surface stays tiny and stable.
+ * while sharing the bundled JVM runtime libraries (OkHttp, Okio, Jsoup,
+ * Kotlin stdlib, kotlinx.coroutines, kotlinx.serialization) from the parent classloader.
  */
 public final class BokrdHostBridge {
     private static final Map<String, URLClassLoader> LOADERS = new ConcurrentHashMap<>();
@@ -33,27 +36,89 @@ public final class BokrdHostBridge {
             if (previous != null) {
                 try { previous.close(); } catch (Exception ignored) {}
             }
-            return "{\"ok\":true,\"package\":\"" + escape(packageKey) + "\"}";
+            return "{\"ok\":true,\"package\":\"" + escape(packageKey) + "\",\"jar\":\"" + escape(file.getName()) + "\"}";
         } catch (Throwable t) {
             return jsonError(t.getClass().getSimpleName() + ": " + t.getMessage());
         }
     }
 
     /**
-     * Generic request dispatcher for catalog, details, chapters, pages, and novel chapter text.
-     * Concrete source-api invocation binds once the host JAR is built with OkHttp/Jsoup/kotlinx.serialization.
+     * Generic request dispatcher for runtime introspection, JAR management, and source execution.
      */
     public static String dispatch(String action, String payloadJson) {
-        return jsonError("JVM host handler ready; pending source-api runner bind for action=" + action);
+        if (action == null) {
+            return jsonError("Missing action");
+        }
+        switch (action) {
+            case "runtimeInfo":
+                return runtimeInfo();
+            case "listLoaded":
+                return listLoaded();
+            case "unloadJar":
+                return unloadJar(payloadJson);
+            default:
+                return jsonError("Source-api runner pending binding for action=" + action);
+        }
     }
 
     /**
-     * Reports the embedded JVM version and vendor so Bokrd+ can display runtime status in Settings.
+     * Reports the embedded JVM version, vendor, loaded extension JAR count,
+     * and availability of bundled runtime libraries.
      */
     public static String runtimeInfo() {
         String ver = System.getProperty("java.version", "unknown");
         String vm = System.getProperty("java.vm.name", "OpenJDK Zero");
-        return "{\"ok\":true,\"javaVersion\":\"" + escape(ver) + "\",\"vmName\":\"" + escape(vm) + "\",\"loadedJars\":" + LOADERS.size() + "}";
+        boolean hasOkHttp = hasClass("okhttp3.OkHttpClient");
+        boolean hasOkio = hasClass("okio.Buffer");
+        boolean hasJsoup = hasClass("org.jsoup.Jsoup");
+        boolean hasKotlin = hasClass("kotlin.Unit");
+        boolean hasCoroutines = hasClass("kotlinx.coroutines.BuildersKt");
+        boolean hasSerialization = hasClass("kotlinx.serialization.json.Json");
+        return "{\"ok\":true"
+            + ",\"javaVersion\":\"" + escape(ver) + "\""
+            + ",\"vmName\":\"" + escape(vm) + "\""
+            + ",\"loadedJars\":" + LOADERS.size()
+            + ",\"libs\":{"
+            + "\"kotlin\":" + hasKotlin
+            + ",\"coroutines\":" + hasCoroutines
+            + ",\"serialization\":" + hasSerialization
+            + ",\"okhttp\":" + hasOkHttp
+            + ",\"okio\":" + hasOkio
+            + ",\"jsoup\":" + hasJsoup
+            + "}}";
+    }
+
+    private static String listLoaded() {
+        Set<String> keys = new TreeSet<>(LOADERS.keySet());
+        StringBuilder sb = new StringBuilder("{\"ok\":true,\"packages\":[");
+        boolean first = true;
+        for (String k : keys) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append('"').append(escape(k)).append('"');
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+
+    private static String unloadJar(String packageKey) {
+        if (packageKey == null || packageKey.isEmpty()) {
+            return jsonError("Missing packageKey");
+        }
+        URLClassLoader removed = LOADERS.remove(packageKey);
+        if (removed != null) {
+            try { removed.close(); } catch (Exception ignored) {}
+        }
+        return "{\"ok\":true,\"removed\":" + (removed != null) + "}";
+    }
+
+    private static boolean hasClass(String name) {
+        try {
+            Class.forName(name, false, BokrdHostBridge.class.getClassLoader());
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static String jsonError(String message) {

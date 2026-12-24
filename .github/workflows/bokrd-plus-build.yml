@@ -1,12 +1,15 @@
 name: Bokrd+ Build & Release
 
 # Builds Bokrd+ using the prebuilt OpenJDK Mobile Zero runtime published under `jvm-runtime-v1`,
-# bundles a compact jlink `jre/` image + `bokrd-jvm-host.jar`, and publishes `BokrdPlus-vX.Y.Z-unsigned.ipa`.
+# bundles a compact JDK 26 jlink `jre/` image + `bokrd-jvm-host.jar` + Apache 2.0/MIT runtime JARs
+# (OkHttp, Okio, Jsoup, Kotlin stdlib, kotlinx.coroutines, kotlinx.serialization),
+# and publishes `BokrdPlus-vX.Y.Z-unsigned.ipa`.
 on:
   push:
     branches: [ main, feat/* ]
     paths:
       - 'Sources/BokrdJvmHost/**'
+      - 'Sources/BokrdExtensionAPI/**'
       - 'jvm-host/**'
       - 'project-plus.yml'
       - '.github/workflows/bokrd-plus-build.yml'
@@ -15,6 +18,10 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  BUILD_JDK_URL: https://github.com/adoptium/temurin26-binaries/releases/download/jdk-26%2B35/OpenJDK26U-jdk_aarch64_mac_hotspot_26_35.tar.gz
+  BUILD_JDK_SHA256: 596ba026474808b75e934aa8c32cf9b340fafc455d06f366ede4f2932f206eb1
 
 jobs:
   build-bokrd-plus:
@@ -27,12 +34,30 @@ jobs:
         with:
           fetch-depth: 20
 
-      - name: Set up JDK 24 for host JAR and jlink
-        id: jdk
-        uses: actions/setup-java@v5
+      - name: Cache JDK 26 (for matching OpenJDK 26 jlink modules image)
+        id: jdk26-cache
+        uses: actions/cache@v4
         with:
-          distribution: zulu
-          java-version: '24'
+          path: /tmp/bokrd-jdk26.tar.gz
+          key: bokrd-jdk26-aarch64-mac-26-35
+
+      - name: Prepare JDK 26
+        id: jdk
+        run: |
+          set -euo pipefail
+          if [ ! -f /tmp/bokrd-jdk26.tar.gz ]; then
+            curl -sSL -o /tmp/bokrd-jdk26.tar.gz "$BUILD_JDK_URL"
+          fi
+          echo "${BUILD_JDK_SHA256}  /tmp/bokrd-jdk26.tar.gz" | shasum -a 256 -c -
+          rm -rf /tmp/bokrd-jdk26
+          mkdir -p /tmp/bokrd-jdk26
+          tar -xzf /tmp/bokrd-jdk26.tar.gz -C /tmp/bokrd-jdk26 --strip-components=1
+          JDK_HOME="$(find /tmp/bokrd-jdk26 -maxdepth 3 -type d -name Home | head -n 1)"
+          if [ -z "$JDK_HOME" ] || [ ! -d "$JDK_HOME" ]; then
+            JDK_HOME="/tmp/bokrd-jdk26"
+          fi
+          echo "path=${JDK_HOME}" >> "$GITHUB_OUTPUT"
+          "$JDK_HOME/bin/java" -version
 
       - name: Download prebuilt OpenJDK Mobile Zero runtime
         env:
@@ -48,15 +73,42 @@ jobs:
           tar -xzf build/jvm-runtime/openjdk-mobile-ios-arm64-zero.tar.gz -C build/jvm-runtime
           ls -lh build/jvm-runtime/lib build/jvm-runtime/include
 
-      - name: Build bokrd-jvm-host.jar and compact jre/ modules image
+      - name: Cache Maven Central JVM runtime JARs
+        uses: actions/cache@v4
+        with:
+          path: build/jvm-lib-cache
+          key: bokrd-jvm-libs-v1
+
+      - name: Build bokrd-jvm-host.jar, fetch runtime JARs, and build JDK 26 jlink jre/
         env:
           JDK_HOME: ${{ steps.jdk.outputs.path }}
         run: |
           set -euo pipefail
           rm -rf build/jvm-resources
-          mkdir -p build/jvm-resources
+          mkdir -p build/jvm-resources/lib build/jvm-lib-cache
+
+          fetch_jar() {
+            local file="$1"
+            local url="$2"
+            if [ ! -f "build/jvm-lib-cache/${file}" ]; then
+              echo "Downloading ${file}..."
+              curl -fsSL -o "build/jvm-lib-cache/${file}" "${url}"
+            fi
+            cp "build/jvm-lib-cache/${file}" "build/jvm-resources/lib/${file}"
+          }
+
+          MAVEN="https://repo1.maven.org/maven2"
+          fetch_jar "kotlin-stdlib-2.1.20.jar" "${MAVEN}/org/jetbrains/kotlin/kotlin-stdlib/2.1.20/kotlin-stdlib-2.1.20.jar"
+          fetch_jar "kotlinx-coroutines-core-jvm-1.10.2.jar" "${MAVEN}/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.jar"
+          fetch_jar "kotlinx-serialization-core-jvm-1.8.0.jar" "${MAVEN}/org/jetbrains/kotlinx/kotlinx-serialization-core-jvm/1.8.0/kotlinx-serialization-core-jvm-1.8.0.jar"
+          fetch_jar "kotlinx-serialization-json-jvm-1.8.0.jar" "${MAVEN}/org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/1.8.0/kotlinx-serialization-json-jvm-1.8.0.jar"
+          fetch_jar "okhttp-4.12.0.jar" "${MAVEN}/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar"
+          fetch_jar "okio-jvm-3.9.1.jar" "${MAVEN}/com/squareup/okio/okio-jvm/3.9.1/okio-jvm-3.9.1.jar"
+          fetch_jar "jsoup-1.18.3.jar" "${MAVEN}/org/jsoup/jsoup/1.18.3/jsoup-1.18.3.jar"
+
           chmod +x jvm-host/build-host-jar.sh
-          bash jvm-host/build-host-jar.sh build/jvm-resources
+          PATH="$JDK_HOME/bin:$PATH" bash jvm-host/build-host-jar.sh build/jvm-resources
+
           "$JDK_HOME/bin/jlink" \
             --add-modules java.base,java.logging,java.xml,java.naming,java.net.http,jdk.crypto.ec,jdk.unsupported,jdk.zipfs \
             --output build/jvm-resources/jre \
@@ -64,7 +116,7 @@ jobs:
             --no-man-pages \
             --strip-debug \
             --compress=zip-6
-          du -sh build/jvm-resources/jre build/jvm-resources/bokrd-jvm-host.jar
+          du -sh build/jvm-resources/jre build/jvm-resources/lib build/jvm-resources/bokrd-jvm-host.jar
 
       - name: Ensure XcodeGen is installed
         run: command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
@@ -120,7 +172,7 @@ jobs:
           TAG="plus-v${APP_VERSION}"
           TITLE="Bokrd+ v${APP_VERSION} (build ${BUILD_NUM})"
           CHANGES="$(git log -n 5 --pretty=format:'- %s (%h)' HEAD)"
-          NOTES="Direct unsigned **Bokrd+** IPA (includes embedded OpenJDK Mobile Zero `jre/` image + `bokrd-jvm-host.jar`) — **v${APP_VERSION}** (build ${BUILD_NUM}), commit \`${{ github.sha }}\`.
+          NOTES="Direct unsigned **Bokrd+** IPA (embedded OpenJDK 26 Mobile Zero + C++ JNI bridge + OkHttp/Okio/Jsoup/Kotlin/kotlinx runtime JARs) — **v${APP_VERSION}** (build ${BUILD_NUM}), commit \`${{ github.sha }}\`.
 
           ### What's Updated
           ${CHANGES}"
